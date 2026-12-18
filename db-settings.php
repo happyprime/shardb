@@ -28,7 +28,18 @@
  * @package SharDB
  */
 
-// WP-CLI loads wp-config.php inside a function. This keeps the settings global there too.
+/*
+ * WP-CLI loads wp-config.php inside a method, where settings made before this file are
+ * locals. Copy each one that is set to the global scope, then bind the names to the
+ * globals so the settings below and db.php see the same values.
+ */
+foreach ( array( 'shardb_hash_length', 'shardb_prefix', 'shardb_dataset', 'shardb_num_db', 'shardb_master_read', 'shardb_local_db', 'enable_home_db', 'num_vipdbs', 'slaves', 'db_servers', 'db_ds_parts', 'db_tables', 'vip_db' ) as $shardb_setting ) {
+	if ( isset( $$shardb_setting ) ) {
+		$GLOBALS[ $shardb_setting ] = $$shardb_setting;
+	}
+}
+unset( $shardb_setting );
+
 global $shardb_hash_length, $shardb_prefix, $shardb_dataset, $shardb_num_db, $shardb_master_read, $shardb_local_db,
 	$enable_home_db, $num_vipdbs, $slaves, $db_servers, $db_ds_parts, $db_tables, $vip_db;
 
