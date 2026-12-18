@@ -38,20 +38,17 @@ class SharDB extends wpdb {
 	var $written_servers = array();
 	var $last_found_rows_result = null;
 	protected $query_depth = 0;
+	protected $charset_ready = false;
+	protected $connect_error = array( 0, '' );
 
 	function __construct($dbuser, $dbpassword, $dbname, $dbhost) {
 		if ( defined( 'WP_DEBUG' ) )
 			$this->show_errors = (bool) WP_DEBUG;
 
-		if ( defined( 'DB_CHARSET' ) )
-			$this->charset = DB_CHARSET;
-		else
-			$this->charset = 'utf8';
-
-		if ( defined( 'DB_COLLATE' ) )
-			$this->collate = DB_COLLATE;
-		elseif ( $this->charset == 'utf8' )
-			$this->collate = 'utf8_general_ci';
+		// Without a connection this gives DB_CHARSET as written. The first connection runs it
+		// again, so core's determine_charset() can raise utf8 to utf8mb4.
+		$this->init_charset();
+		$this->is_mysql = true;
 
 		$this->save_queries = (bool) constant( 'SAVEQUERIES' );
 
@@ -332,13 +329,9 @@ class SharDB extends wpdb {
 			foreach ( $servers as $server_index => $server ) {
 				$this->timer_start();
 
-				// make sure there's always a port #
-				if( strpos( $server['host'], ':' ) !== false )
-					list($host, $port) = explode(':', $server['host']);
-				else {
-					$host = $server['host'];
-					$port = 3306;
-				}
+				$host_data = $this->parse_db_host( $server['host'] );
+				$host      = $host_data ? $host_data[0] : $server['host'];
+				$port      = $host_data && $host_data[1] ? $host_data[1] : 3306;
 
 				// reduce the timeout if the host is on the lan
 				$mctime = 0.2; // Default
@@ -351,7 +344,7 @@ class SharDB extends wpdb {
 					$try_count = 0;
 					while ( $this->dbhs[$dbhname] === false ) {
 						$try_count++;
-						$this->dbhs[$dbhname] = $connect_function( "$host:$port", $server['user'], $server['password'] );
+						$this->dbhs[$dbhname] = $this->connect_server( $server );
 
 						if ( $try_count == 4 ) {
 							break;
@@ -367,8 +360,8 @@ class SharDB extends wpdb {
 
 				if ( $this->is_resource( $this->dbhs[$dbhname] ) ) {
 
-					$this->db_connections[] = array( "{$server['user']}@$host:$port", number_format( ( $this->timer_stop() ), 7) );
-					$this->dbh2host[$dbhname] = $this->current_host = "$host:$port";
+					$this->db_connections[] = array( "{$server['user']}@{$server['host']}", number_format( ( $this->timer_stop() ), 7) );
+					$this->dbh2host[$dbhname] = $this->current_host = $server['host'];
 					$this->open_connections[] = $dbhname;
 					break;
 
@@ -377,8 +370,8 @@ class SharDB extends wpdb {
 					$error_details = array (
 						'referrer' => "{$_SERVER['HTTP_HOST']}{$_SERVER['REQUEST_URI']}",
 						'host' => $host,
-						'error' => $this->use_mysqli ? mysqli_error( $this->dbhs[$dbhname] ) : mysql_error(),
-						'errno' => $this->use_mysqli ? mysqli_errno( $this->dbhs[$dbhname] ) : mysql_errno(),
+						'error' => $this->connect_error[1],
+						'errno' => $this->connect_error[0],
 						'tcp_responsive' => $this->tcp_responsive,
 					);
 					$msg = date( "Y-m-d H:i:s" ) . " Can't select $dbhname - ";
@@ -396,25 +389,7 @@ class SharDB extends wpdb {
 
 			}
 
-			$this->select( $server['name'], $this->dbhs[$dbhname] );
-			if ( ! $this->ready ) {
-				echo "Connected to $host:$port but unable to select database '{$server['name']}' while querying table '$table' ($dbhname)";
-				return $this->bail("Connected to $host:$port but unable to select database '{$server['name']}' while querying table '$table' ($dbhname)");
-			}
-			if ( !empty($server['charset']) )
-				$collation_query = "SET NAMES '{$server['charset']}'";
-			elseif ( !empty($this->charset) )
-				$collation_query = "SET NAMES '$this->charset'";
-			if ( !empty($collation_query) && !empty($server['collate']) )
-				$collation_query .= " COLLATE '{$server['collate']}'";
-			if ( !empty($collation_query) && !empty($this->collation) )
-				$collation_query .= " COLLATE '$this->collation'";
-
-			if ( $this->use_mysqli ) {
-				mysqli_query( $this->dbhs[$dbhname], $collation_query );
-			} else {
-				mysql_query( $collation_query );
-			}
+			$this->set_up_connection( $this->dbhs[$dbhname], $server );
 
 			$this->last_used_server = array( "server" => $server['host'], "db" => $server['name'] );
 
@@ -444,6 +419,85 @@ class SharDB extends wpdb {
 			}
 		}
 		return $this->dbhs[$dbhname];
+	}
+
+	/**
+	 * Opens a connection to one server and selects its database.
+	 *
+	 * On failure, $connect_error holds the error number and message.
+	 *
+	 * @param array $server A server entry from add_db_server().
+	 * @return mysqli|false
+	 */
+	protected function connect_server( $server ) {
+		// PHP 8.1 and later throw on connection and query errors by default. wpdb expects false.
+		mysqli_report( MYSQLI_REPORT_OFF );
+
+		$host_data = $this->parse_db_host( $server['host'] );
+		if ( ! $host_data ) {
+			$this->connect_error = array( 0, 'Could not parse the host.' );
+			return false;
+		}
+		list( $host, $port, $socket, $is_ipv6 ) = $host_data;
+
+		// mysqlnd needs an IPv6 address in brackets; libmysqlclient does not.
+		if ( $is_ipv6 && extension_loaded( 'mysqlnd' ) ) {
+			$host = "[$host]";
+		}
+		if ( $this->persistent ) {
+			$host = 'p:' . $host;
+		}
+
+		$dbh   = mysqli_init();
+		$flags = defined( 'MYSQL_CLIENT_FLAGS' ) ? MYSQL_CLIENT_FLAGS : 0;
+
+		// The caller logs the failure.
+		@mysqli_real_connect( $dbh, $host, $server['user'], $server['password'], null, $port, $socket, $flags );
+		if ( $dbh->connect_errno ) {
+			$this->connect_error = array( $dbh->connect_errno, $dbh->connect_error );
+			return false;
+		}
+
+		if ( ! mysqli_select_db( $dbh, $server['name'] ) ) {
+			$this->connect_error = array( mysqli_errno( $dbh ), mysqli_error( $dbh ) );
+			mysqli_close( $dbh );
+			return false;
+		}
+
+		return $dbh;
+	}
+
+	/**
+	 * Sets the charset, collation, and SQL mode on a new connection.
+	 *
+	 * A charset or collate key in the server entry wins over the global value.
+	 *
+	 * @param mysqli $dbh    The new connection.
+	 * @param array  $server A server entry from add_db_server().
+	 */
+	protected function set_up_connection( $dbh, $server ) {
+		// Core's charset and SQL mode helpers read $this->dbh.
+		$current   = $this->dbh;
+		$this->dbh = $dbh;
+
+		if ( ! $this->charset_ready ) {
+			$this->init_charset();
+			$this->charset_ready = true;
+		}
+
+		$charset = empty( $server['charset'] ) ? $this->charset : $server['charset'];
+		if ( ! empty( $server['collate'] ) ) {
+			$collate = $server['collate'];
+		} elseif ( ! empty( $server['charset'] ) ) {
+			$collate = '';
+		} else {
+			$collate = $this->collate;
+		}
+
+		$this->set_charset( $dbh, $charset, $collate );
+		$this->set_sql_mode();
+
+		$this->dbh = $current;
 	}
 
 	/**
