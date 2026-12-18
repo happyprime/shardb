@@ -49,8 +49,6 @@ class SharDB extends wpdb {
 		$this->init_charset();
 		$this->is_mysql = true;
 
-		$this->save_queries = (bool) constant( 'SAVEQUERIES' );
-
 		if ( empty( $this->db_servers ) && isset( $GLOBALS['db_servers'] ) && is_array( $GLOBALS['db_servers'] ) )
 			$this->db_servers =& $GLOBALS['db_servers'];
 		if ( empty( $this->db_tables ) && isset( $GLOBALS['db_tables'] ) && is_array( $GLOBALS['db_tables'] ) )
