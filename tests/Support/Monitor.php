@@ -175,6 +175,55 @@ final class Monitor {
 	}
 
 	/**
+	 * Lowers max_connections and opens connections until the server refuses one.
+	 *
+	 * MariaDB will not go below 10, so the slots are filled rather than set to the count in
+	 * use. The returned value goes to free_connections().
+	 *
+	 * @return array{0: int, 1: list<mysqli>} The previous max_connections, and the connections opened.
+	 *
+	 * @throws RuntimeException When the server never refuses.
+	 */
+	public static function fill_connections(): array {
+		$previous = (int) self::value( 'SELECT @@GLOBAL.max_connections' );
+		self::exec( 'SET GLOBAL max_connections = 10' );
+
+		list( $host, $port ) = Env::tcp_address();
+		$fillers             = array();
+		$error               = 'no refusal after 20 connections';
+		$mode                = ( new \mysqli_driver() )->report_mode;
+		mysqli_report( MYSQLI_REPORT_OFF );
+		for ( $i = 0; $i < 20; $i++ ) {
+			$link = mysqli_init();
+			if ( ! @mysqli_real_connect( $link, $host, Env::READ_USER, Env::READ_USER, null, $port ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- The refusal is the goal.
+				mysqli_report( $mode );
+				if ( 1040 === $link->connect_errno ) {
+					return array( $previous, $fillers );
+				}
+				$error = $link->connect_error;
+				break;
+			}
+			$fillers[] = $link;
+		}
+		mysqli_report( $mode );
+
+		self::free_connections( array( $previous, $fillers ) );
+		throw new RuntimeException( 'The server did not refuse a connection: ' . $error );
+	}
+
+	/**
+	 * Closes the connections fill_connections() opened and puts back max_connections.
+	 *
+	 * @param array{0: int, 1: list<mysqli>} $filled Value from fill_connections().
+	 */
+	public static function free_connections( array $filled ): void {
+		foreach ( $filled[1] as $link ) {
+			mysqli_close( $link );
+		}
+		self::exec( 'SET GLOBAL max_connections = ' . $filled[0] );
+	}
+
+	/**
 	 * Returns the server's version string.
 	 */
 	public static function server_info(): string {

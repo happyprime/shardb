@@ -9,6 +9,7 @@ namespace HappyPrime\SharDB\Tests\Integration;
 
 use HappyPrime\SharDB\Tests\Support\Env;
 use HappyPrime\SharDB\Tests\Support\IntegrationTestCase;
+use HappyPrime\SharDB\Tests\Support\Monitor;
 use WP_Error;
 
 /**
@@ -102,6 +103,77 @@ final class ConnectFailureTest extends IntegrationTestCase {
 
 		$this->assertNotNull( $died );
 		$this->assertLessThan( self::MAX_SECONDS, ( hrtime( true ) - $start ) / 1e9 );
+	}
+
+	/**
+	 * A socket path with no server behind it ends the request through dead_db().
+	 */
+	public function test_wrong_socket_stops_the_request(): void {
+		$host = 'localhost:/nonexistent/mysqld.sock';
+		Env::set_servers(
+			'global',
+			0,
+			array(
+				array(
+					'host'  => $host,
+					'lhost' => $host,
+				),
+			)
+		);
+		$this->fresh_db();
+		$this->expectOutputString( '' );
+
+		$died = $this->catch_wp_die(
+			function () {
+				$this->db->query( 'SELECT user_login FROM wp_users' );
+			}
+		);
+
+		$this->assertNotNull( $died );
+		$this->assertSame( 'db_connect_fail', $this->db->error->get_error_code() );
+		$this->assertStringContainsString( '/nonexistent/mysqld.sock', $this->error_log_contents() );
+	}
+
+	/**
+	 * A server that has no free connection slot ends the request through dead_db().
+	 */
+	public function test_full_server_stops_the_request(): void {
+		$filled = Monitor::fill_connections();
+		$this->expectOutputString( '' );
+
+		try {
+			$died = $this->catch_wp_die(
+				function () {
+					$this->location( Env::BLOG );
+				}
+			);
+		} finally {
+			Monitor::free_connections( $filled );
+		}
+
+		$this->assertNotNull( $died );
+		$this->assertSame( 'db_connect_fail', $this->db->error->get_error_code() );
+		$this->assertStringContainsString( '1040', $this->error_log_contents() );
+	}
+
+	/**
+	 * A partition with no server in the config ends the request and says so in the log.
+	 */
+	public function test_partition_without_a_server_stops_the_request(): void {
+		$GLOBALS['db_servers'][ Env::DATASET ][ Env::partition( Env::BLOG ) ] = array();
+		$this->fresh_db();
+		$this->expectOutputString( '' );
+
+		$died = $this->catch_wp_die(
+			function () {
+				$this->location( Env::BLOG );
+			}
+		);
+
+		$this->assertNotNull( $died );
+		$this->assertSame( 'db_connect_fail', $this->db->error->get_error_code() );
+		$this->assertStringContainsString( 'SharDB has no server for ' . Env::DATASET . '_' . Env::partition( Env::BLOG ) . '_r', $this->error_log_contents() );
+		$this->assertSame( 'admin', $this->db->get_var( 'SELECT user_login FROM wp_users WHERE ID = 1' ), 'Other partitions still work.' );
 	}
 
 	/**
