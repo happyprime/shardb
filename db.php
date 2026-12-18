@@ -13,33 +13,58 @@ if( !isset( $shardb_hash_length ) ) {
 
 if ( is_multisite() ) :
 class SharDB extends wpdb {
-	var $ready = true;
-	var $never_connected = true;
-	var $site_tables = false;
-	var $blog_tables = false;
-	var $all_tables = false;
+	public $ready = true;
+	public $never_connected = true;
+	public $site_tables = false;
+	public $blog_tables = false;
+	public $all_tables = false;
+	public $user_tables = array();
 
-	var $dbh;
-	var $dbhs;
-	var $db_servers = array();
-	var $db_tables = array();
+	// Core's set_prefix() and set_blog_id() write these too without declaring them.
+	public $categories;
+	public $post2cat;
+	public $link2cat;
 
-	var $persistent = false;
-	var $max_connections = 10;
-	var $srtm = false;
-	var $db_connections;
-	var $open_connections = null;
-	var $current_host;
-	var $dbh2host = array();
-	var $last_used_server;
-	var $used_servers = array();
-	var $written_servers = array();
+	/**
+	 * The handle the current query uses. Public here; protected in wpdb.
+	 *
+	 * @var mysqli|false|null
+	 */
+	public $dbh;
+
+	/**
+	 * Open handles keyed by "<dataset>_<partition>_r" or "_w", or "global_r" and "global_w".
+	 * After a write, the read name holds the write handle.
+	 *
+	 * @var array<string, mysqli>
+	 */
+	public $dbhs = array();
+	public $db_servers = array();
+	public $db_tables = array();
+
+	public $persistent = false;
+	public $max_connections = 10;
+	public $srtm = false;
+	public $db_connections = array();
+	public $open_connections = array();
+	public $current_host;
+	public $dbh2host = array();
+	public $last_used_server;
+	public $used_servers = array();
+	public $written_servers = array();
+	public $last_table = '';
 	public $tcp_responsive = null;
 	protected $query_depth = 0;
 	protected $charset_ready = false;
 	protected $connect_error = array( 0, '' );
 
-	function __construct($dbuser, $dbpassword, $dbname, $dbhost) {
+	public function __construct(
+		$dbuser,
+		#[\SensitiveParameter]
+		$dbpassword,
+		$dbname,
+		$dbhost
+	) {
 		if ( defined( 'WP_DEBUG' ) && WP_DEBUG && defined( 'WP_DEBUG_DISPLAY' ) && WP_DEBUG_DISPLAY ) {
 			$this->show_errors();
 		}
@@ -64,9 +89,6 @@ class SharDB extends wpdb {
 		$this->dbpassword = $dbpassword;
 		$this->dbname = $dbname;
 		$this->dbhost = $dbhost;
-
-		if ( null === $this->open_connections )
-			$this->open_connections = array();
 
 	}
 
@@ -112,7 +134,7 @@ class SharDB extends wpdb {
 	 * @param string query
 	 * @return bool
 	 */
-	function is_write_query( $q ) {
+	public function is_write_query( $q ) {
 		// Quick and dirty: only send SELECT statements to slaves
 		$q = ltrim( $this->strip_leading_comments( (string) $q ), "\r\n\t (" );
 		$word = strtoupper( substr( $q, 0, 6 ) );
@@ -122,7 +144,7 @@ class SharDB extends wpdb {
 	/**
 	 * Set a flag to prevent reading from slaves which might be lagging after a write
 	 */
-	function send_reads_to_masters() {
+	public function send_reads_to_masters() {
 		$this->srtm = true;
 	}
 
@@ -133,7 +155,7 @@ class SharDB extends wpdb {
 	 * @param unknown_type $table
 	 * @return unknown
 	 */
-	function get_ds_part_from_table( $table ) {
+	public function get_ds_part_from_table( $table ) {
 		global $shardb_hash_length, $shardb_dataset, $vip_db, $db_ds_parts;
 		
 		$table = str_replace( '\\', '', $table );
@@ -156,7 +178,7 @@ class SharDB extends wpdb {
 		return compact( 'dataset', 'hash', 'partition' );
 	}
 
-	function get_partition_from_table( $table ) {
+	public function get_partition_from_table( $table ) {
 		global $shardb_dataset, $db_ds_parts;
 		if( isset( $this->db_tables[$table] ) && preg_match( '|^(.*)\_(.*)$|', $db_ds_parts[$this->db_tables[$table]], $match ) )
 			return array( 'dataset' => $match[1], 'partition' => $match[2] );
@@ -169,7 +191,7 @@ class SharDB extends wpdb {
 	 * @param string query
 	 * @return resource mysql database connection
 	 */
-	function db_connect( $query = '' ) {
+	public function db_connect( $query = '' ) {
 
 		global $vip_db, $shardb_local_db, $enable_home_db;
 
@@ -478,7 +500,7 @@ class SharDB extends wpdb {
 	 * @param mixed $link The value to check.
 	 * @return bool
 	 */
-	function is_resource( $link ) {
+	public function is_resource( $link ) {
 		if ( ! $link instanceof mysqli ) {
 			return false;
 		}
@@ -586,7 +608,7 @@ class SharDB extends wpdb {
 	 * Disconnect and remove connection from open connections list
 	 * @param string $dbhname
 	 */
-	function disconnect( $dbhname ) {
+	public function disconnect( $dbhname ) {
 		$dbh   = isset( $this->dbhs[ $dbhname ] ) ? $this->dbhs[ $dbhname ] : null;
 		$names = array( $dbhname );
 
@@ -617,7 +639,7 @@ class SharDB extends wpdb {
 	 * @param string $query
 	 * @return int number of rows
 	 */
-	function query($query) {
+	public function query($query) {
 		if ( ! $this->ready ) {
 			return parent::query( $query );
 		}
@@ -685,7 +707,7 @@ class SharDB extends wpdb {
 	 * Check the responsiveness of a tcp/ip daemon
 	 * @return (bool) true when $host:$post responds within $float_timeout seconds, else (bool) false
 	 */
-	function check_tcp_responsiveness($host, $port, $float_timeout) {
+	public function check_tcp_responsiveness($host, $port, $float_timeout) {
 		// A refused probe is an expected outcome, not an error to report.
 		$socket = @fsockopen( $host, $port, $errno, $errstr, $float_timeout );
 		if ( $socket === false ) {
@@ -697,7 +719,7 @@ class SharDB extends wpdb {
 		return true;
 	}
 
-	function set_prefix( $prefix, $set_table_names = true ) {
+	public function set_prefix( $prefix, $set_table_names = true ) {
 
 		if ( preg_match( '|[^a-z0-9_]|i', $prefix ) )
 			return new WP_Error('invalid_db_prefix', /*WP_I18N_DB_BAD_PREFIX*/'Invalid database prefix'/*/WP_I18N_DB_BAD_PREFIX*/);
@@ -722,7 +744,7 @@ class SharDB extends wpdb {
 		return $old_prefix;
 	}
 
-	function set_blog_id( $blog_id, $site_id = 0 ) {
+	public function set_blog_id( $blog_id, $site_id = 0 ) {
 		if ( ! empty( $site_id ) )
 			$this->siteid = $site_id;
 
@@ -737,7 +759,7 @@ class SharDB extends wpdb {
 		return $old_blog_id;
 	}
 	/* WP 3.0 */
-	function tables( $scope = 'all', $prefix = true, $blog_id = 0 ) {
+	public function tables( $scope = 'all', $prefix = true, $blog_id = 0 ) {
 		$key = $scope . '_tables';
 		if( !isset( $this->$key ) )
 			return array();
@@ -776,11 +798,11 @@ if( !class_exists( 'BPDB' ) ) :
 
 class BPDB extends SharDB {
 
-	function __construct( $dbuser, $dbpassword, $dbname, $dbhost ) {
+	public function __construct( $dbuser, $dbpassword, $dbname, $dbhost ) {
 		parent::__construct( $dbuser, $dbpassword, $dbname, $dbhost );
 
 		$args = func_get_args();
-		$args = call_user_func_array( array( &$this, 'init' ), $args );
+		$args = call_user_func_array( array( $this, 'init' ), $args );
 
 		if ( $args['host'] )
 			$this->db_servers['dbh_global'] = $args;
@@ -793,7 +815,7 @@ class BPDB extends SharDB {
 	 * In particular, when BuddyPress tries to run bbPress' SQL installation script, the collation check always
 	 * failed. The capability is long supported by WordPress' minimum required MySQL version, so this is safe.
 	 */
-	function has_cap( $db_cap, $_table_name='' ) {
+	public function has_cap( $db_cap, $_table_name='' ) {
 		if ( 'collation' == $db_cap )
 			return true;
 
@@ -804,7 +826,7 @@ class BPDB extends SharDB {
 	 * Initialises the class variables based on provided arguments.
 	 * Based on, and taken from, the BackPress class in turn taken from the 1.0 branch of bbPress.
 	 */
-	function init( $args ) {
+	public function init( $args ) {
 		if ( 4 == func_num_args() ) {
 			$args = array(
 				'user'     => $args,
@@ -829,7 +851,7 @@ class BPDB extends SharDB {
 		return wp_parse_args( $args, $defaults );
 	}
 
-	function escape_deep( $data ) {
+	public function escape_deep( $data ) {
 		return $this->escape( $data );
 	}
 } // class BPDB
