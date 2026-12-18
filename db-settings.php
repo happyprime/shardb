@@ -1,5 +1,9 @@
 <?php
 
+// WP-CLI loads wp-config.php inside a function. This keeps the settings global there too.
+global $shardb_hash_length, $shardb_prefix, $shardb_dataset, $shardb_num_db, $shardb_master_read, $shardb_local_db,
+	$enable_home_db, $num_vipdbs, $slaves, $db_servers, $db_ds_parts, $db_tables, $vip_db;
+
 // If you have multiple datacenters you can come up with your own datacenter
 // detection logic (php_uname?). This helps ensure the web servers try to
 // connect to the nearest database servers first, then distant ones.
