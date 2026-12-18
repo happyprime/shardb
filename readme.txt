@@ -33,7 +33,7 @@ Development and tests: see `CONTRIBUTING.md` in the [source repository](https://
 
 == Installation ==
 
-Requires PHP 8.2 with mysqli and WordPress 6.9 multisite. Tested with MySQL 8.4 and 9.7 and MariaDB 11.8 and 13.1.
+Requires PHP 8.2 with mysqli and WordPress 6.9 multisite. Tested with MySQL 8.4 and 9.7 and MariaDB 11.8, 12.3, and 13.1.
 
 1. Create the databases: `{prefix}global`, one per hash value (`{prefix}0` to `{prefix}f` for a hash length of 1), `{prefix}home` if you enable it, and `{prefix}vip1` to `vipN`.
 2. Copy `db-settings.php` to the folder that holds `wp-config.php` and edit the settings block at the top.

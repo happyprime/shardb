@@ -342,7 +342,7 @@ if ( is_multisite() ) :
 
 			$table = str_replace( '\\', '', $table );
 
-			if ( ! str_starts_with( $table, $this->base_prefix )
+			if ( ! str_starts_with( $table, (string) $this->base_prefix )
 			|| ! isset( $shardb_hash_length )
 			|| ! preg_match( '/^' . $this->base_prefix . '([0-9]+)_/', $table, $matches ) ) {
 				return false;

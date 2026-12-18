@@ -4,7 +4,7 @@
 #   bin/matrix.sh [--all] [--jobs N]
 #
 # By default it runs four combinations that cover every PHP version, every database, and both
-# WordPress versions. --all runs every combination (32). --jobs runs N combinations at once
+# WordPress versions. --all runs every combination (40). --jobs runs N combinations at once
 # (default 2). Logs go to $TMPDIR/shardb-matrix-<pid>/. Exits non-zero when any combination fails.
 #
 # Override the lists with SHARDB_PHP, SHARDB_DBS, and SHARDB_WPS (space-separated), for example
@@ -24,7 +24,7 @@ done
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 read -r -a phps <<<"${SHARDB_PHP:-8.2 8.3 8.4 8.5}"
-read -r -a dbs <<<"${SHARDB_DBS:-mysql:8.4 mysql:9.7 mariadb:11.8 mariadb:13.1}"
+read -r -a dbs <<<"${SHARDB_DBS:-mysql:8.4 mysql:9.7 mariadb:11.8 mariadb:12.3 mariadb:13.1}"
 read -r -a wps <<<"${SHARDB_WPS:-6.9 7.2}"
 
 combos=()
