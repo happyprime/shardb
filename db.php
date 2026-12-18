@@ -37,6 +37,7 @@ class SharDB extends wpdb {
 	var $used_servers = array();
 	var $written_servers = array();
 	var $last_found_rows_result = null;
+	protected $query_depth = 0;
 
 	function __construct($dbuser, $dbpassword, $dbname, $dbhost) {
 		if ( defined( 'WP_DEBUG' ) )
@@ -505,13 +506,27 @@ class SharDB extends wpdb {
 			return 1;
 		}
 
+		// Core runs queries of its own inside wpdb::query(), such as SHOW FULL COLUMNS or
+		// SELECT CONVERT() to check a value's charset. Those may route to another handle,
+		// so the outer query must get its own handle back before it runs.
+		$outer_dbh = $this->dbh;
+		$nested    = $this->query_depth > 0;
+
 		$this->dbh = $this->db_connect( $query );
 
 		if ( ! $this->is_resource( $this->dbh ) ) {
+			if ( $nested ) {
+				$this->dbh = $outer_dbh;
+			}
 			return false;
 		}
 
-		$result = parent::query( $query );
+		++$this->query_depth;
+		try {
+			$result = parent::query( $query );
+		} finally {
+			--$this->query_depth;
+		}
 
 		if ( preg_match('/^\s*SELECT\s+SQL_CALC_FOUND_ROWS\s/i', $query) ) {
 
@@ -522,6 +537,10 @@ class SharDB extends wpdb {
 
 			$this->last_result = $_last_result;
 
+		}
+
+		if ( $nested ) {
+			$this->dbh = $outer_dbh;
 		}
 
 		return $result;
