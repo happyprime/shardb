@@ -74,6 +74,8 @@ abstract class IntegrationTestCase extends TestCase {
 	 */
 	protected function tear_down(): void {
 		Env::close( $this->db );
+		// A separate-process test is serialized back to a parent that has no SharDB class.
+		unset( $this->db );
 		Env::restore();
 		Monitor::lock_app_user( false );
 		mysqli_report( MYSQLI_REPORT_OFF );
