@@ -17,7 +17,7 @@ bin/test.sh --filter ReconnectTest
 
 ```sh
 bin/matrix.sh             # 4 combinations that cover every PHP, database, and WordPress version
-bin/matrix.sh --all       # all 40
+bin/matrix.sh --all       # all 48
 bin/smoke.sh              # a real multisite on SharDB, driven by WP-CLI
 ```
 

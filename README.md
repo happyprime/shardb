@@ -15,7 +15,7 @@ SharDB is based on [HyperDB](https://wordpress.org/plugins/hyperdb/) by Automatt
 
 - PHP 8.2 or newer with mysqli.
 - WordPress 6.9 or newer, as a multisite network.
-- MySQL or MariaDB. The test suite runs against MySQL 8.4 and 9.7 and MariaDB 11.8, 12.3, and 13.1.
+- MySQL or MariaDB. The test suite runs against MySQL 8.0, 8.4, and 9.7 and MariaDB 11.8, 12.3, and 13.1.
 - Every database must exist before `db.php` is installed. The sample settings put them all on `DB_HOST` with `DB_USER` and `DB_PASSWORD`.
 
 ## Install
