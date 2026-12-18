@@ -1,60 +1,91 @@
-# shardb
-SharDB multi database plugin for WordPress
+# SharDB
 
-Implements a MD5 hash based multiple database sharding structure for WordPress network blog tables.
+SharDB is a database drop-in for large WordPress multisite networks. It spreads site tables across 16, 256, or 4096 databases, chosen by an md5 hash of the site ID, and keeps network tables in one global database.
 
-== Description ==
+`db.php` replaces `$wpdb` with `SharDB`, a subclass of core's `wpdb`. Each query goes to a database by the first table name in it:
 
-This is intended for larger WordPress Network installs using an existing 1-3 character MD5 hash (by blog id) based multi-DB sharding structure. It supports 16, 256 or 4096 database shards. It also supports a separate database for blog id 1 and multiple VIP databases (home & VIP code contribution by Luke Poland).
+- `wp_<blog_id>_*` goes to the site's database: the first 1, 2, or 3 hex characters of `md5( blog_id )` name it.
+- Every other table (`wp_users`, `wp_blogs`, `wp_sitemeta`, plugin tables without a site ID) goes to the global database.
 
-It has been tested with over 50 plugins including BuddyPress 1.1 through 1.5. I have not found any issues with any of the tested plugins. It should support any plugin that works with (and accesses all data via) the regular WordPress database code. 
+Optional extras: a `home` database for site 1, VIP databases for chosen sites, per-table mappings, and read replicas. SharDB opens one connection per database and read or write mode, and reuses it for the rest of the request.
 
-It has been used to power MU version 2.7.1 through WordPress 3.3 sites and upgrade sites from 2.7.1 through to the WordPress 3.3.
+SharDB is based on [HyperDB](https://wordpress.org/plugins/hyperdb/) by Automattic.
 
-A detailed [installation guide](http://wpebooks.com/shardb-installation-guide/) can be purchased for a nominal fee. 
+## Requirements
 
-This plugin is based on [HyperDB](http://wordpress.org/extend/plugins/hyperdb) which is the database plugin used by [WordPress.com](http://wordpress.com/). Like HyperDB, this plugin autodetects whether a query is requesting a global or blog table. 
+- PHP 8.2 or newer with mysqli.
+- WordPress 6.9 or newer, as a multisite network.
+- MySQL 8.4 or 9.x, or MariaDB 11.4 or newer.
+- Every database must exist before `db.php` is installed. The sample settings put them all on `DB_HOST` with `DB_USER` and `DB_PASSWORD`.
 
-== Installation ==
+## Install
 
-1. The database configuration instructions are at the top of db-settings.php. The configuration instructions assume that:
-	1. your databases all have the same database server, user & password. 
-	2. your blog shard databases are named according to the same prefix and a suffix of md5 hash, global, home or vipX.
-2. Instructions for adding VIP databases are at the bottom of db-settings.php.
-3. Once finished editing db-setting.php upload it to the same folder as wp-config.php for your WordPress install.
-4. Edit your wp-config.php and add the following line after the database settings are defined:
-	require_once('db-settings.php');
-5. upload shardb-admin.php to /wp-content/plugins/.
-6. Network activate the SharDB admin tools in Network Admin -> Plugins.
-7. Migrate your data to your DB shards using the SharDB migration screen under Network Admin -> Settings on the main site. 
-8. upload db.php to /wp-content/.
+1. Create the databases. With `$shardb_prefix = 'wpmu_'` and `$shardb_hash_length = 1`:
 
-== Changelog ==
+   ```sql
+   CREATE DATABASE wpmu_global;
+   CREATE DATABASE wpmu_0; -- and wpmu_1 to wpmu_f
+   CREATE DATABASE wpmu_home; -- only with $enable_home_db
+   CREATE DATABASE wpmu_vip1; -- one per VIP database
+   ```
 
-= 2.7.7 =
-* Fixed button URLs in the migration screen.
-* Test with WP 3.6
+2. Copy `db-settings.php` to the folder that holds `wp-config.php` and edit the settings block at the top.
+3. Load it from `wp-config.php` after the `DB_*` constants. Define `SAVEQUERIES` and `DATACENTER`, if you set them, before this line:
 
-= 2.7.6 =
-* Fixed notices issued by PHP 5.4.
-* Added 3.3.X support.
-* Added support for BuddyPress 1.5 forums.
-* Dropped support for pre 3.2 WordPress.
+   ```php
+   require_once __DIR__ . '/db-settings.php';
+   ```
 
-= 2.7.5 =
-* Added 3.1.X support.
-* Migration script.
+4. Put this folder in `wp-content/plugins/shardb/` and network activate "SharDB site admin utilities".
+5. Go to Network Admin → Settings → SharDB Migration. Run **Migrate Global Tables**, then **Migrate Sites**. The tool stops after site 1 so you can review which tables it copied.
+6. Copy `db.php` to `wp-content/db.php`. The migration screen goes away and the network Sites screen gains a "Dataset / Partition" column.
 
-= 2.7.4 =
-* Added 3.0.X support.
-* Fixed warning.
+The migration tool copies; it never drops the source tables. Stop writes to the network while it runs: rows written after a table is copied stay behind in the old database. It reads each table into memory in one query, so a very large table needs a matching `memory_limit` or a copy made by other means.
 
-= 2.7.3 =
-* Added 2.9.1.1 comment meta support.
+To back out, delete `wp-content/db.php`. WordPress then reads the original database, without any writes made since `db.php` went in.
 
-= 2.7.2 =
-* Added dataset / partition to site admin blogs screen.
+## Configuration
 
-= 2.7.1 =
-* Original version.
+All settings live in `db-settings.php`.
 
+| Setting | Meaning |
+| --- | --- |
+| `$shardb_hash_length` | 1, 2, or 3. Hex characters of `md5( blog_id )` that pick a site's database. Unset, SharDB stays off and core's `wpdb` loads. |
+| `$shardb_prefix` | Database name before the hash. Also starts `global`, `home`, and `vipN`. |
+| `$shardb_dataset` | Internal name for the set of site databases. |
+| `$enable_home_db` | Puts site 1's tables in `{prefix}home`. Without it, site 1's tables stay in the global database. |
+| `$num_vipdbs` | Number of `{prefix}vipN` databases. |
+| `add_vip_blog( $blog_id, 'vip1' )` | Places a site in a named database. |
+| `add_db_table( 'wp_table', 'home' )` | Places a table in a named database. |
+| `add_slave( $read, $host, $lhost, $user, $password )` | Adds a read replica of every site database. |
+| `$shardb_master_read` | Read priority of the primary when replicas exist. Lower is tried first. Default 1. |
+| `$shardb_local_db` | All servers are on the local network: shortens the TCP probe before a replica connection from 0.2 to 0.05 seconds. |
+| `DATACENTER` | Servers whose datacenter matches are tried first. |
+
+For a layout the sample cannot express, call `add_db_server()` directly; the file shows the arguments. A server entry may also carry `charset` and `collate` keys, which override `DB_CHARSET` and `DB_COLLATE` for that server.
+
+After a write to a database, later reads in the same request go to its primary, so a lagging replica cannot hide the write. Call `$wpdb->send_reads_to_masters()` to send every read to the primaries.
+
+## Limits
+
+SharDB routes on table names. Anything a table name cannot decide, it cannot decide either.
+
+- Statements with no table name run on the global connection: `START TRANSACTION`, `COMMIT`, `ROLLBACK`, `SET`, `SELECT GET_LOCK()`. A transaction therefore does not cover site tables, and a lock taken this way is held on the global connection only.
+- A query cannot join tables that live in different databases. Joining `wp_5_posts` to `wp_users` fails unless the query names each table with its database (`wpmu_c.wp_5_posts`) and both databases are on one server.
+- `SHOW TABLES` with no `LIKE` pattern lists the global database only. Code that looks for a site's tables must use `SHOW TABLES LIKE 'wp\_5\_%'` or `information_schema` with the table name.
+- A query is routed by the first table it names. A query that names tables from two sites goes to the first one's database.
+
+## Upgrading to 3.0.0
+
+- PHP 8.2 and WordPress 6.9 are the minimums.
+- With `DB_CHARSET` set to `utf8`, connections use `utf8mb4`, as core does. Tables created from then on are `utf8mb4`. Existing tables keep their character set.
+- A database that cannot be reached stops the request the way core does, through `dead_db()` and `wp-content/db-error.php`. Details go to the PHP error log, not the page.
+- Your edited `db-settings.php` keeps working. Copy your settings into the new sample to get its fixes: replicas of VIP databases point at the VIP database, `$shardb_master_read` sets the primary's read priority, and settings stay global when WP-CLI loads `wp-config.php`. If you set `$shardb_master_read` with replicas, reads move to the replicas, as the setting always meant.
+
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the test suite and coding standards.
+
+## Credits
+
+Ron Rennick wrote SharDB. Luke Poland contributed the home and VIP databases. The query routing and server selection come from [HyperDB](https://wordpress.org/plugins/hyperdb/).
