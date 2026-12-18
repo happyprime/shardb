@@ -1,197 +1,229 @@
 <?php
+/**
+ * SharDB database settings.
+ *
+ * Copy this file to the folder that holds wp-config.php and edit the settings
+ * below. Load it from wp-config.php after the DB_* constants:
+ *
+ *     require_once __DIR__ . '/db-settings.php';
+ *
+ * Define SAVEQUERIES and DATACENTER, if you set them, before that line. This
+ * file defines both when they are missing, and a later define() warns.
+ *
+ * While $shardb_hash_length is unset, db.php loads core's wpdb and these
+ * settings do nothing.
+ *
+ * All databases are on DB_HOST and use DB_USER and DB_PASSWORD. Replicas from
+ * add_slave() are the exception. With $shardb_prefix = 'wpmu_' the databases
+ * are:
+ *
+ *     wpmu_global          Network tables, and every table not named wp_<blog_id>_*.
+ *     wpmu_00 ... wpmu_ff  Site tables, by the first $shardb_hash_length hex
+ *                          characters of md5( blog_id ): 16, 256, or 4096 databases.
+ *     wpmu_home            Site 1's tables, when $enable_home_db is true.
+ *     wpmu_vip1 ...        Sites placed with add_vip_blog(), when $num_vipdbs > 0.
+ *
+ * Every one of these databases must exist before db.php is installed.
+ *
+ * @package SharDB
+ */
 
 // WP-CLI loads wp-config.php inside a function. This keeps the settings global there too.
 global $shardb_hash_length, $shardb_prefix, $shardb_dataset, $shardb_num_db, $shardb_master_read, $shardb_local_db,
 	$enable_home_db, $num_vipdbs, $slaves, $db_servers, $db_ds_parts, $db_tables, $vip_db;
 
-// If you have multiple datacenters you can come up with your own datacenter
-// detection logic (php_uname?). This helps ensure the web servers try to
-// connect to the nearest database servers first, then distant ones.
+/*
+ * Settings. Remove the comment markers around this block and edit it.
+
+// Hex characters of md5( blog_id ) that choose a site's database: 1, 2, or 3.
+$shardb_hash_length = 2;
+
+// Database name before the hash. Also starts the global, home, and vip database names.
+$shardb_prefix = 'wpmu_';
+
+// Internal name for the set of site databases. Not a database name.
+$shardb_dataset = 'shard';
+
+// Optional. Put site 1's tables in {$shardb_prefix}home instead of a hashed database.
+$enable_home_db = true;
+
+// Optional. Number of vip databases, {$shardb_prefix}vip1 to vipN.
+$num_vipdbs = 2;
+
+// Optional. Read priority of the primary server when replicas exist. Lower is tried first. Default 1.
+$shardb_master_read = 99;
+
+// Optional. All servers are on the local network: probe replicas for 0.05 seconds instead of 0.2.
+$shardb_local_db = true;
+
+// Optional. Adds a replica of every site database: read priority, host, local network host, user, password.
+add_slave( 1, 'replica.db.example.org', '', 'replica_user', 'replica_password' );
+
+ */
+
+/*
+ * Tables. A table listed here lives in the named database, without $shardb_prefix.
+ * Each table can be listed once. With $enable_home_db on a network converted from a
+ * single site, list the main site's plugin tables here.
+ */
+// add_db_table( 'wp_misc', 'home' );
+// add_db_table( 'wp_extra', 'vip1' );
+
+/*
+ * VIP sites. Places a site in a vip database, or any other site database, by blog ID.
+ * Site 1 goes to 'home' when $enable_home_db is true.
+ */
+// add_vip_blog( 24, 'vip2' );
+
+/*
+ * Stop editing here unless your databases do not follow the layout above.
+ */
+
 if ( ! defined( 'DATACENTER' ) ) {
+	// Name of this web server's datacenter. Servers in the same datacenter are tried first.
 	define( 'DATACENTER', '' );
 }
 
-function add_slave($read, $host, $lhost = '', $user = DB_USER, $password = DB_PASSWORD) {
-	global $slaves;
-	$slaves[] = compact('read', 'host', 'lhost', 'user', 'password');
-}
-
-/* Add your configuration here */
-
-/* Use this configuration for a hexidecimal based hash 
-
-Ex. you have 256 databases that follow the naming convention acct_wpmuXX
-where XX is the hexidecimal hash for the blog DB
-
-// how many characters of hexidecimal hash
-$shardb_hash_length = 2;
-// what is the prefix of your blog database shards (everything before the hexidecimal hash)
-$shardb_prefix = 'acct_wpmu';
-// set a string to be used as an internal identifier for the dataset
-$shardb_dataset = 'abc';
-// do you want to put your primary blog (blog_id 1) in its own 'home' database?
-$enable_home_db = true;
-// how many, if any, VIP databases do you have?
-$num_vipdbs = 5;
-// add this to set the write master read priority (default 1)
-$shardb_master_read = 99;
-// add this if all of your databases are on a local server
-$shardb_local_db = true;
-// use this function to add a read slave host
-add_slave($read_priority, $hostname, $local_hostname, $user, $password); 
-
-// instructions for adding vip blogs at the bottom of this confg filei
-*/
-
-/* That's all, stop editing! Happy blogging. */
-
-if ( !defined('SAVEQUERIES') )
-	define('SAVEQUERIES', false);
-
-/**
- * A trick used by WordPress.com is .lan hostnames mapped to local IPs. Not required.
- *
- * @param unknown_type $hostname
- * @return unknown
- */
-function localize_hostname($hostname) {
-	return str_replace('.com', '.lan', $hostname);
-}
-
-function localize_hostnames($array) {
-	return array_map('localize_hostname', $array);
+if ( ! defined( 'SAVEQUERIES' ) ) {
+	define( 'SAVEQUERIES', false );
 }
 
 /**
- * This generates the array of servers.
+ * Adds a read replica for every site database.
  *
- * @param string $ds Dataset: the name of the dataset. Just use "global" if you don't need horizontal partitioning.
- * @param int $part Partition: the vertical partition number (1, 2, 3, etc.). Use "0" if you don't need vertical partitioning.
- * @param string $dc Datacenter: where the database server is located. Airport codes are convenient. Use whatever.
- * @param int $read Read order: lower number means use this for more reads. Zero means no reads (e.g. for masters).
- * @param bool $write Write flag: is this server writable?
- * @param string $host Internet address: host:port of server on internet. 
- * @param string $lhost Local address: host:port of server for use when in same datacenter. Leave empty if no local address exists.
- * @param string $name Database name.
- * @param string $user Database user.
+ * @param int    $read     Read priority. Lower is tried first.
+ * @param string $host     Host, with an optional :port.
+ * @param string $lhost    Host on the local network. Empty to use $host.
+ * @param string $user     Database user.
  * @param string $password Database password.
  */
-function add_db_server($ds, $part, $dc, $read, $write, $host, $lhost, $name, $user, $password) {
-	global $db_servers, $db_ds_parts;
-
-	if ( empty( $lhost ) )
-		$lhost = $host;
-
-	$server = compact('ds', 'part', 'dc', 'read', 'write', 'host', 'lhost', 'name', 'user', 'password');
-
-	$db_servers[$ds][$part][] = $server;
-	$db_ds_parts[$name] = "{$ds}_{$part}";
+function add_slave( $read, $host, $lhost = '', $user = DB_USER, $password = DB_PASSWORD ) {
+	global $slaves;
+	$slaves[] = compact( 'read', 'host', 'lhost', 'user', 'password' );
 }
-
-// Database servers grouped by dataset. (Totally tabular, dude!)
-// R can be 0 (no reads) or a positive integer indicating the order
-// in which to attempt communication (all locals, then all remotes)
-
-//dataset, partition, datacenter, R, W,             internet host:port,     internal network host:port,   database,        user,        password
-
-add_db_server( 'global', 0,    '', 1, 1,    DB_HOST, DB_HOST, ( $shardb_prefix ?? '' ) . 'global', DB_USER, DB_PASSWORD );
-// Next line populates 'global' dataset from wp-config.php for instant compatibility. Remove it when you put your settings here.
-// add_db_server('global', 0,    '', 1, 1,    DB_HOST, DB_HOST, DB_NAME, DB_USER, DB_PASSWORD);
-
-// build the shard dataset
-$have_slaves = ! empty( $slaves ) && is_array( $slaves );
-if(isset($shardb_hash_length) && $shardb_hash_length > 0 && $shardb_hash_length < 4 ) {
-	$fmt = "{$shardb_prefix}%0{$shardb_hash_length}x";
-	$shardb_num_db = 1 << ($shardb_hash_length*4);
-	if(!$have_slaves || !isset( $shardb_master_read )) {
-		$shardb_master_read = 1;
-	}
-	for($d=0;$d<$shardb_num_db;$d++) {
-		$db_name = sprintf($fmt, $d);
-		add_db_server($shardb_dataset, $d,  '', $shardb_master_read, 1,  DB_HOST,  DB_HOST, $db_name,  DB_USER,     DB_PASSWORD);
-		if($have_slaves) {
-			foreach($slaves as $s) {
-				add_db_server($shardb_dataset, $d,  '', $s['read'], 0,  $s['host'],  $s['lhost'], $db_name,  $s['user'], $s['password']);
-			}
-		}
-	}
-	$numdbs_added = $shardb_num_db;
-	
-	// Enable home db?
-    if ( ! empty( $enable_home_db ) ) {
-        add_db_server($shardb_dataset, $numdbs_added, '', $shardb_master_read, 1, DB_HOST, DB_HOST, $shardb_prefix .'home', DB_USER, DB_PASSWORD);
-		if($have_slaves) {
-			foreach($slaves as $s) {
-				add_db_server($shardb_dataset, $numdbs_added,  '', $s['read'], 0,  $s['host'],  $s['lhost'], $shardb_prefix .'home',  $s['user'], $s['password']);
-			}
-		}
-    }
-    $numdbs_added++;
-	// VIP databases
-    if ( isset( $num_vipdbs ) && is_numeric( $num_vipdbs ) && $num_vipdbs > 0 ) {
-        for($d=1;$d<=$num_vipdbs;$d++) {
-            add_db_server($shardb_dataset, $numdbs_added, '', $shardb_master_read, 1, DB_HOST, DB_HOST, $shardb_prefix .'vip'. $d, DB_USER, DB_PASSWORD);
-			if($have_slaves) {
-				foreach($slaves as $s) {
-					add_db_server($shardb_dataset, $numdbs_added,  '', $s['read'], 0,  $s['host'],  $s['lhost'], $shardb_prefix .'vip'. $d,  $s['user'], $s['password']);
-				}
-			}
-		   $numdbs_added++;
-        }
-    }
-}
-/*
-add_db_server(  'misc', 0, 'lax', 1, 1,     'misc.db.example.com:3722',     'misc.db.example.lan:3722',  'wp-misc',  'miscuser',  'miscpassword');
-add_db_server('global', 0, 'nyc', 1, 1,'global.mysql.example.com:3509','global.mysql.example.lan:3509','global-db','globaluser','globalpassword');
-*/
 
 /**
- * Map a table to a partition.
+ * Returns the hostname with .com replaced by .lan.
  *
- * @param string $table
- * @param string $part
+ * Some networks map .lan names to local addresses. Not required.
+ *
+ * @param string $hostname Hostname.
+ * @return string
+ */
+function localize_hostname( $hostname ) {
+	return str_replace( '.com', '.lan', $hostname );
+}
+
+/**
+ * Returns each hostname with .com replaced by .lan.
+ *
+ * @param string[] $hostnames Hostnames.
+ * @return string[]
+ */
+function localize_hostnames( $hostnames ) {
+	return array_map( 'localize_hostname', $hostnames );
+}
+
+/**
+ * Adds a database server to a dataset partition.
+ *
+ * @param string     $ds       Dataset: 'global', or the value of $shardb_dataset.
+ * @param int        $part     Partition number within the dataset.
+ * @param string     $dc       Datacenter. Compared to DATACENTER.
+ * @param int        $read     Read priority. 0 for no reads; else lower is tried first.
+ * @param int        $write    Write priority. 0 for no writes; else lower is tried first.
+ * @param string     $host     Host, with an optional :port.
+ * @param string     $lhost    Host on the local network. Empty to use $host.
+ * @param string     $name     Database name.
+ * @param string     $user     Database user.
+ * @param string     $password Database password.
+ */
+function add_db_server( $ds, $part, $dc, $read, $write, $host, $lhost, $name, $user, $password ) {
+	global $db_servers, $db_ds_parts;
+
+	if ( empty( $lhost ) ) {
+		$lhost = $host;
+	}
+
+	$server = compact( 'ds', 'part', 'dc', 'read', 'write', 'host', 'lhost', 'name', 'user', 'password' );
+
+	$db_servers[ $ds ][ $part ][] = $server;
+	$db_ds_parts[ $name ]         = "{$ds}_{$part}";
+}
+
+/**
+ * Maps a table to a database.
+ *
+ * @param string $table Table name, with the table prefix.
+ * @param string $db    Database name without $shardb_prefix, such as 'home' or 'vip1'.
  */
 function add_db_table( $table, $db ) {
 	global $db_tables, $shardb_prefix;
 
-	$db_tables[$table] = $shardb_prefix . $db;
+	$db_tables[ $table ] = $shardb_prefix . $db;
 }
-
-// ** NO DUPLICATE TABLE NAMES ALLOWED **
-// If running with the home DB enabled & a WP 3.0 single install converted to a network add any main site plugin tables here
-// If you want tables to live in a specific database, you can add those here
-// add_db_table( 'wp_misc', 'home' );
-// add_db_table( 'wp_etc', 'vip1' );
-// add_db_table( 'wp_extra', 'vip1' );
-
 
 /**
- * Map a blog to a custom database. AKA: VIP
+ * Maps a site to a database.
  *
- * @param string $blog_id
- * @param string $db
+ * @param int    $blog_id Site ID.
+ * @param string $db      Database name without $shardb_prefix, such as 'home' or 'vip1'.
  */
 function add_vip_blog( $blog_id, $db ) {
-    global $vip_db, $shardb_prefix;
-    $vip_db[$blog_id] = $shardb_prefix . $db;
+	global $vip_db, $shardb_prefix;
+
+	$vip_db[ $blog_id ] = $shardb_prefix . $db;
 }
 
-// Adding a blog to a VIP database is simple.
-// You can put it in whatever VIP DB you want, or even in
-// another user db (like for a penalty box for low traffic blogs.
+/**
+ * Adds the primary server and every replica for one site database.
+ *
+ * @param int    $part Partition number in $shardb_dataset.
+ * @param string $name Database name.
+ */
+function shardb_add_partition_servers( $part, $name ) {
+	global $shardb_dataset, $shardb_master_read, $slaves;
 
-// Simply use this format:
-// add_vip_blog($blog_id, 'db_name');
+	add_db_server( $shardb_dataset, $part, '', $shardb_master_read, 1, DB_HOST, DB_HOST, $name, DB_USER, DB_PASSWORD );
 
-// For example, lets say your buddy John needs some extra db love,
-// his blog_id is 24 and you want to put him in the vip3 database.
-// You would add a line below like this:
-//add_vip_blog(24,'vip3'); // John's blog
+	foreach ( (array) $slaves as $slave ) {
+		add_db_server( $shardb_dataset, $part, '', $slave['read'], 0, $slave['host'], $slave['lhost'], $name, $slave['user'], $slave['password'] );
+	}
+}
 
-// That's all there is to it. Plus a comment at the end reminds you of who is who!
+/*
+ * Servers for a custom layout. Each is a row of: dataset, partition, datacenter,
+ * read priority, write priority, host, local host, database, user, password.
+ *
+ * add_db_server( 'global', 0, 'nyc', 1, 1, 'global.db.example.org:3306', 'global.db.example.lan:3306', 'wpmu_global', 'user', 'password' );
+ */
 
+add_db_server( 'global', 0, '', 1, 1, DB_HOST, DB_HOST, ( $shardb_prefix ?? '' ) . 'global', DB_USER, DB_PASSWORD );
 
-// VIP DB's
+if ( isset( $shardb_hash_length ) && $shardb_hash_length > 0 && $shardb_hash_length < 4 ) {
+	$shardb_num_db = 1 << ( $shardb_hash_length * 4 );
+
+	if ( empty( $slaves ) || ! isset( $shardb_master_read ) ) {
+		$shardb_master_read = 1;
+	}
+
+	// Partitions 0 to $shardb_num_db - 1 hold the hashed databases.
+	for ( $shardb_part = 0; $shardb_part < $shardb_num_db; $shardb_part++ ) {
+		shardb_add_partition_servers( $shardb_part, $shardb_prefix . sprintf( '%0' . (int) $shardb_hash_length . 'x', $shardb_part ) );
+	}
+
+	// Partition $shardb_num_db is the home database. VIP database N is partition $shardb_num_db + N, whether or not home is on.
+	if ( ! empty( $enable_home_db ) ) {
+		shardb_add_partition_servers( $shardb_num_db, $shardb_prefix . 'home' );
+	}
+
+	for ( $shardb_part = 1; $shardb_part <= (int) ( $num_vipdbs ?? 0 ); $shardb_part++ ) {
+		shardb_add_partition_servers( $shardb_num_db + $shardb_part, $shardb_prefix . 'vip' . $shardb_part );
+	}
+
+	unset( $shardb_part );
+}
+
 if ( ! empty( $enable_home_db ) ) {
 	add_vip_blog( 1, 'home' );
 }
