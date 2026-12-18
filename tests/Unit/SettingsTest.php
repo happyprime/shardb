@@ -76,6 +76,7 @@ PHP;
 
 		try {
 			$output = array();
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_exec -- Each case needs its own PHP process.
 			exec( escapeshellarg( PHP_BINARY ) . ' -n -d error_reporting=-1 ' . escapeshellarg( $path ) . ' 2>&1', $output, $status );
 		} finally {
 			unlink( $path );
@@ -167,9 +168,9 @@ PHP;
 	 */
 	public static function data_hash_lengths(): array {
 		return array(
-			'1' => array( 1, 16, 'wpmu_f' ),
-			'2' => array( 2, 256, 'wpmu_ff' ),
-			'3' => array( 3, 4096, 'wpmu_fff' ),
+			'one character'    => array( 1, 16, 'wpmu_f' ),
+			'two characters'   => array( 2, 256, 'wpmu_ff' ),
+			'three characters' => array( 3, 4096, 'wpmu_fff' ),
 		);
 	}
 
@@ -212,9 +213,31 @@ PHP;
 			'no home, no vip'   => array( false, 0, array() ),
 			'home, no vip'      => array( true, 0, array( 16 => 'wpmu_home' ) ),
 			'no home, one vip'  => array( false, 1, array( 17 => 'wpmu_vip1' ) ),
-			'home, one vip'     => array( true, 1, array( 16 => 'wpmu_home', 17 => 'wpmu_vip1' ) ),
-			'no home, two vips' => array( false, 2, array( 17 => 'wpmu_vip1', 18 => 'wpmu_vip2' ) ),
-			'home, two vips'    => array( true, 2, array( 16 => 'wpmu_home', 17 => 'wpmu_vip1', 18 => 'wpmu_vip2' ) ),
+			'home, one vip'     => array(
+				true,
+				1,
+				array(
+					16 => 'wpmu_home',
+					17 => 'wpmu_vip1',
+				),
+			),
+			'no home, two vips' => array(
+				false,
+				2,
+				array(
+					17 => 'wpmu_vip1',
+					18 => 'wpmu_vip2',
+				),
+			),
+			'home, two vips'    => array(
+				true,
+				2,
+				array(
+					16 => 'wpmu_home',
+					17 => 'wpmu_vip1',
+					18 => 'wpmu_vip2',
+				),
+			),
 		);
 	}
 
