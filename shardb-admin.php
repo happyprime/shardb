@@ -10,6 +10,9 @@
  * Author URI:        http://ronandandrea.com/
  * Network:           true
  * Text Domain:       shardb
+ * Update URI:        https://github.com/happyprime/shardb
+ * License:           GPLv2 or later
+ * License URI:       https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
  *
  * @package SharDB
  */

@@ -91,3 +91,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the test suite and coding standards.
 ## Credits
 
 Ron Rennick wrote SharDB. Luke Poland contributed the home and VIP databases. The query routing and server selection come from [HyperDB](https://wordpress.org/plugins/hyperdb/).
+
+## License
+
+GPLv2 or later. See [LICENSE](LICENSE).
