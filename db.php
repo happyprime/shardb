@@ -621,6 +621,20 @@ class SharDB extends wpdb {
 	}
 
 	/**
+	 * Returns the server version string, opening the global read connection if needed.
+	 *
+	 * Core's version reads $this->dbh, which is null before the first query and throws a
+	 * TypeError from mysqli_get_server_info().
+	 *
+	 * @return string The version string, or '' if no connection could be opened.
+	 */
+	public function db_server_info() {
+		$dbh = $this->is_resource( $this->dbh ) ? $this->dbh : $this->db_connect( 'SELECT 1' );
+
+		return $this->is_resource( $dbh ) ? mysqli_get_server_info( $dbh ) : '';
+	}
+
+	/**
 	 * Disconnect and remove connection from open connections list
 	 * @param string $dbhname
 	 */
