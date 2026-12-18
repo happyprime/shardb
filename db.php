@@ -342,14 +342,14 @@ if ( is_multisite() ) :
 
 			$table = str_replace( '\\', '', $table );
 
-			if ( substr( $table, 0, strlen( $this->base_prefix ) ) != $this->base_prefix
+			if ( ! str_starts_with( $table, $this->base_prefix )
 			|| ! isset( $shardb_hash_length )
 			|| ! preg_match( '/^' . $this->base_prefix . '([0-9]+)_/', $table, $matches ) ) {
 				return false;
 			}
 
 			$dataset       = $shardb_dataset;
-			$hash          = substr( md5( $matches[1] ), 0, $shardb_hash_length );
+			$hash          = substr( md5( $matches[1] ), 0, (int) $shardb_hash_length );
 			$partition     = hexdec( $hash );
 			$table_blog_id = $matches[1];
 			// $vip_db holds database names. Map the name to its partition as add_db_server() recorded it.
@@ -498,13 +498,15 @@ if ( is_multisite() ) :
 					continue;
 				}
 
-				if ( $server['dc'] != $datacenter ) {
+				// A datacenter from the config can be a number; compare as strings.
+				$local = (string) $server['dc'] === (string) $datacenter;
+				if ( ! $local ) {
 					$o += 10000;
 				}
 
 				// Try the local hostname first when connecting within the DC. add_db_server()
 				// copies host into an empty lhost, so skip it when it is the same host.
-				if ( $server['dc'] == $datacenter && ! empty( $server['lhost'] ) && $server['lhost'] !== $server['host'] ) {
+				if ( $local && ! empty( $server['lhost'] ) && $server['lhost'] !== $server['host'] ) {
 					$lserver                       = $server;
 					$lserver['host']               = $lserver['lhost'];
 					$server_groups[ $o * 2 - 1 ][] = $lserver;
@@ -542,7 +544,7 @@ if ( is_multisite() ) :
 
 					// reduce the timeout if the host is on the lan
 					$mctime = 0.2; // Default
-					if ( $shardb_local_db || strtolower( substr( $host, -3 ) ) == 'lan' ) {
+					if ( $shardb_local_db || 'lan' === strtolower( substr( $host, -3 ) ) ) {
 						$mctime = 0.05;
 					}
 				}
@@ -963,7 +965,7 @@ if ( is_multisite() ) :
 		public function check_tcp_responsiveness( $host, $port, $float_timeout ) {
 			// A refused probe is an expected outcome, not an error to report.
 			$socket = @fsockopen( $host, $port, $errno, $errstr, $float_timeout );
-			if ( $socket === false ) {
+			if ( false === $socket ) {
 				$this->tcp_responsive = "false [ > $float_timeout] ($errno) '$errstr'";
 				return false;
 			}
@@ -1059,7 +1061,7 @@ if ( is_multisite() ) :
 			$pre_tables  = array();
 
 			foreach ( $tables as $table ) {
-				if ( in_array( $table, $this->global_tables ) ) {
+				if ( in_array( $table, $this->global_tables, true ) ) {
 					$pre_tables[ $table ] = $this->base_prefix . $table;
 				} else {
 					$pre_tables[ $table ] = $blog_prefix . $table;
