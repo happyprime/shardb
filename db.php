@@ -275,7 +275,8 @@ class SharDB extends wpdb {
 
 			if ( isset( $this->dbhs[$dbhname] ) && $this->is_resource( $this->dbhs[$dbhname] ) ) { // We're already connected!
 				// Keep this connection at the top of the stack to prevent disconnecting frequently-used connections
-				if ( $k = array_search($dbhname, $this->open_connections) ) {
+				$k = array_search( $dbhname, $this->open_connections, true );
+				if ( false !== $k ) {
 					unset($this->open_connections[$k]);
 					$this->open_connections[] = $dbhname;
 				}
@@ -398,14 +399,13 @@ class SharDB extends wpdb {
 				$this->written_servers[$dbhname] = true;
 			}
 
-			while ( count($this->open_connections) > $this->max_connections ) {
-				$oldest_connection = array_shift($this->open_connections);
-				if ( ! isset( $this->dbhs[$oldest_connection] ) || ! isset( $this->dbhs[$dbhname] ) ) {
-					continue;
+			// Close the least recently used connections, never the one this query uses.
+			foreach ( $this->open_connections as $name ) {
+				if ( count( $this->open_connections ) <= $this->max_connections ) {
+					break;
 				}
-
-				if ( $this->dbhs[$oldest_connection] !== $this->dbhs[$dbhname] ) {
-					$this->disconnect($oldest_connection);
+				if ( ! isset( $this->dbhs[ $name ] ) || $this->dbhs[ $name ] !== $this->dbhs[ $dbhname ] ) {
+					$this->disconnect( $name );
 				}
 			}
 		}
