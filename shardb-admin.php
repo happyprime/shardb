@@ -158,6 +158,7 @@ function shardb_migrate() {
 				$next = 1;
 			}
 
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- A one-time admin task reads the live site list.
 			$sites = $wpdb->get_col( $wpdb->prepare( "SELECT blog_id FROM {$wpdb->blogs} ORDER BY blog_id ASC LIMIT %d, 5", $next ) );
 			if ( empty( $sites ) ) {
 				echo '<p>' . esc_html__( 'All done!', 'shardb' ) . '</p>';

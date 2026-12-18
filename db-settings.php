@@ -64,16 +64,18 @@ add_slave( 1, 'replica.db.example.org', '', 'replica_user', 'replica_password' )
 /*
  * Tables. A table listed here lives in the named database, without $shardb_prefix.
  * Each table can be listed once. With $enable_home_db on a network converted from a
- * single site, list the main site's plugin tables here.
+ * single site, list the main site's plugin tables here:
+ *
+ *     add_db_table( 'wp_misc', 'home' );
+ *     add_db_table( 'wp_extra', 'vip1' );
  */
-// add_db_table( 'wp_misc', 'home' );
-// add_db_table( 'wp_extra', 'vip1' );
 
 /*
- * VIP sites. Places a site in a vip database, or any other site database, by blog ID.
- * Site 1 goes to 'home' when $enable_home_db is true.
+ * VIP sites. Place a site in a vip database, or any other site database, by blog ID.
+ * Site 1 goes to 'home' when $enable_home_db is true:
+ *
+ *     add_vip_blog( 24, 'vip2' );
  */
-// add_vip_blog( 24, 'vip2' );
 
 /*
  * Stop editing here unless your databases do not follow the layout above.
@@ -127,16 +129,16 @@ function localize_hostnames( $hostnames ) {
 /**
  * Adds a database server to a dataset partition.
  *
- * @param string     $ds       Dataset: 'global', or the value of $shardb_dataset.
- * @param int        $part     Partition number within the dataset.
- * @param string     $dc       Datacenter. Compared to DATACENTER.
- * @param int        $read     Read priority. 0 for no reads; else lower is tried first.
- * @param int        $write    Write priority. 0 for no writes; else lower is tried first.
- * @param string     $host     Host, with an optional :port.
- * @param string     $lhost    Host on the local network. Empty to use $host.
- * @param string     $name     Database name.
- * @param string     $user     Database user.
- * @param string     $password Database password.
+ * @param string $ds       Dataset: 'global', or the value of $shardb_dataset.
+ * @param int    $part     Partition number within the dataset.
+ * @param string $dc       Datacenter. Compared to DATACENTER.
+ * @param int    $read     Read priority. 0 for no reads; else lower is tried first.
+ * @param int    $write    Write priority. 0 for no writes; else lower is tried first.
+ * @param string $host     Host, with an optional :port.
+ * @param string $lhost    Host on the local network. Empty to use $host.
+ * @param string $name     Database name.
+ * @param string $user     Database user.
+ * @param string $password Database password.
  */
 function add_db_server( $ds, $part, $dc, $read, $write, $host, $lhost, $name, $user, $password ) {
 	global $db_servers, $db_ds_parts;
