@@ -42,8 +42,9 @@ class SharDB extends wpdb {
 	protected $connect_error = array( 0, '' );
 
 	function __construct($dbuser, $dbpassword, $dbname, $dbhost) {
-		if ( defined( 'WP_DEBUG' ) )
-			$this->show_errors = (bool) WP_DEBUG;
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG && defined( 'WP_DEBUG_DISPLAY' ) && WP_DEBUG_DISPLAY ) {
+			$this->show_errors();
+		}
 
 		// Without a connection this gives DB_CHARSET as written. The first connection runs it
 		// again, so core's determine_charset() can raise utf8 to utf8mb4.
@@ -207,7 +208,7 @@ class SharDB extends wpdb {
 	 * @param string query
 	 * @return resource mysql database connection
 	 */
-	function &db_connect( $query = '' ) {
+	function db_connect( $query = '' ) {
 
 		global $vip_db, $shardb_local_db, $enable_home_db;
 
@@ -340,20 +341,7 @@ class SharDB extends wpdb {
 
 				// connect if necessary or possible
 				if ( $write || $server_index == $max_server_index || $this->check_tcp_responsiveness($host, $port, $mctime) ) {
-					$this->dbhs[$dbhname] = false;
-					$try_count = 0;
-					while ( $this->dbhs[$dbhname] === false ) {
-						$try_count++;
-						$this->dbhs[$dbhname] = $this->connect_server( $server );
-
-						if ( $try_count == 4 ) {
-							break;
-						} else {
-							if ( $this->dbhs[$dbhname] === false )
-								// Possibility of waiting up to 3 seconds!
-								usleep( (500000 * $try_count) );
-						}
-					}
+					$this->dbhs[$dbhname] = $this->connect_server( $server );
 				} else {
 					$this->dbhs[$dbhname] = false;
 				}
@@ -367,26 +355,24 @@ class SharDB extends wpdb {
 
 				} else {
 
-					$error_details = array (
-						'referrer' => "{$_SERVER['HTTP_HOST']}{$_SERVER['REQUEST_URI']}",
-						'host' => $host,
-						'error' => $this->connect_error[1],
-						'errno' => $this->connect_error[0],
-						'tcp_responsive' => $this->tcp_responsive,
+					error_log(
+						sprintf(
+							'SharDB could not connect to %s (database %s) for %s, table %s: %d %s',
+							$server['host'],
+							$server['name'],
+							$dbhname,
+							'' === $table ? '(none)' : $table,
+							$this->connect_error[0],
+							$this->connect_error[1]
+						)
 					);
-					$msg = date( "Y-m-d H:i:s" ) . " Can't select $dbhname - ";
-					$msg .= "\n" . print_r($error_details, true);
-
-					$this->print_error( $msg );
 
 				}
 			} // end foreach ( $servers as $server )
 
 			if ( ! $this->is_resource( $this->dbhs[$dbhname] ) ) {
-
-				echo "Unable to connect to $host:$port while querying table '$table' ($dbhname)";
-				return $this->bail("Unable to connect to $host:$port while querying table '$table' ($dbhname)");
-
+				unset( $this->dbhs[ $dbhname ] );
+				return $this->connect_failed();
 			}
 
 			$this->set_up_connection( $this->dbhs[$dbhname], $server );
@@ -465,6 +451,28 @@ class SharDB extends wpdb {
 		}
 
 		return $dbh;
+	}
+
+	/**
+	 * Stops the request after no server would take a connection.
+	 *
+	 * The details are in the error log. The message is generic so that no host name or
+	 * text from the query reaches the response. Outside WordPress, where dead_db() does
+	 * not exist, the caller gets false and an empty result.
+	 *
+	 * @return false
+	 */
+	protected function connect_failed() {
+		$this->flush();
+		$this->insert_id  = 0;
+		$this->last_error = 'Error establishing a database connection.';
+		$this->bail( $this->last_error, 'db_connect_fail' );
+
+		if ( function_exists( 'dead_db' ) ) {
+			dead_db();
+		}
+
+		return false;
 	}
 
 	/**
