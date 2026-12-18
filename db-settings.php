@@ -33,15 +33,16 @@
  * locals. Copy each one that is set to the global scope, then bind the names to the
  * globals so the settings below and db.php see the same values.
  */
-foreach ( array( 'shardb_hash_length', 'shardb_prefix', 'shardb_dataset', 'shardb_num_db', 'shardb_master_read', 'shardb_local_db', 'enable_home_db', 'num_vipdbs', 'slaves', 'db_servers', 'db_ds_parts', 'db_tables', 'vip_db' ) as $shardb_setting ) {
-	if ( isset( $$shardb_setting ) ) {
-		$GLOBALS[ $shardb_setting ] = $$shardb_setting;
+$shardb_settings = array( 'shardb_hash_length', 'shardb_prefix', 'shardb_dataset', 'shardb_num_db', 'shardb_master_read', 'shardb_local_db', 'enable_home_db', 'num_vipdbs', 'slaves', 'db_servers', 'db_ds_parts', 'db_tables', 'vip_db' );
+foreach ( array_intersect_key( get_defined_vars(), array_flip( $shardb_settings ) ) as $shardb_name => $shardb_value ) {
+	if ( null !== $shardb_value ) {
+		$GLOBALS[ $shardb_name ] = $shardb_value;
 	}
 }
-unset( $shardb_setting );
+unset( $shardb_settings, $shardb_name, $shardb_value );
 
-global $shardb_hash_length, $shardb_prefix, $shardb_dataset, $shardb_num_db, $shardb_master_read, $shardb_local_db,
-	$enable_home_db, $num_vipdbs, $slaves, $db_servers, $db_ds_parts, $db_tables, $vip_db;
+// phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable -- The settings below and db.php read these.
+global $shardb_hash_length, $shardb_prefix, $shardb_dataset, $shardb_num_db, $shardb_master_read, $shardb_local_db, $enable_home_db, $num_vipdbs, $slaves, $db_servers, $db_ds_parts, $db_tables, $vip_db;
 
 /*
  * Settings. Remove the comment markers around this block and edit it.
@@ -105,10 +106,18 @@ if ( ! defined( 'DATACENTER' ) ) {
  * @param string $lhost    Host on the local network. Empty to use $host.
  * @param string $user     Database user.
  * @param string $password Database password.
+ * @return void
  */
 function add_slave( $read, $host, $lhost = '', $user = DB_USER, $password = DB_PASSWORD ) {
 	global $slaves;
-	$slaves[] = compact( 'read', 'host', 'lhost', 'user', 'password' );
+
+	$slaves[] = array(
+		'read'     => $read,
+		'host'     => $host,
+		'lhost'    => $lhost,
+		'user'     => $user,
+		'password' => $password,
+	);
 }
 
 /**
@@ -146,6 +155,7 @@ function localize_hostnames( $hostnames ) {
  * @param string $name     Database name.
  * @param string $user     Database user.
  * @param string $password Database password.
+ * @return void
  */
 function add_db_server( $ds, $part, $dc, $read, $write, $host, $lhost, $name, $user, $password ) {
 	global $db_servers, $db_ds_parts;
@@ -154,10 +164,20 @@ function add_db_server( $ds, $part, $dc, $read, $write, $host, $lhost, $name, $u
 		$lhost = $host;
 	}
 
-	$server = compact( 'ds', 'part', 'dc', 'read', 'write', 'host', 'lhost', 'name', 'user', 'password' );
+	$db_servers[ $ds ][ $part ][] = array(
+		'ds'       => $ds,
+		'part'     => $part,
+		'dc'       => $dc,
+		'read'     => $read,
+		'write'    => $write,
+		'host'     => $host,
+		'lhost'    => $lhost,
+		'name'     => $name,
+		'user'     => $user,
+		'password' => $password,
+	);
 
-	$db_servers[ $ds ][ $part ][] = $server;
-	$db_ds_parts[ $name ]         = "{$ds}_{$part}";
+	$db_ds_parts[ $name ] = "{$ds}_{$part}";
 }
 
 /**
@@ -165,6 +185,7 @@ function add_db_server( $ds, $part, $dc, $read, $write, $host, $lhost, $name, $u
  *
  * @param string $table Table name, with the table prefix.
  * @param string $db    Database name without $shardb_prefix, such as 'home' or 'vip1'.
+ * @return void
  */
 function add_db_table( $table, $db ) {
 	global $db_tables, $shardb_prefix;
@@ -177,6 +198,7 @@ function add_db_table( $table, $db ) {
  *
  * @param int    $blog_id Site ID.
  * @param string $db      Database name without $shardb_prefix, such as 'home' or 'vip1'.
+ * @return void
  */
 function add_vip_blog( $blog_id, $db ) {
 	global $vip_db, $shardb_prefix;
@@ -189,6 +211,7 @@ function add_vip_blog( $blog_id, $db ) {
  *
  * @param int    $part Partition number in $shardb_dataset.
  * @param string $name Database name.
+ * @return void
  */
 function shardb_add_partition_servers( $part, $name ) {
 	global $shardb_dataset, $shardb_master_read, $slaves;

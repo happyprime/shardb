@@ -68,7 +68,7 @@ PHP;
 			. "'shardb_hash_length' => \$GLOBALS['shardb_hash_length'] ?? null, "
 			. "'shardb_num_db' => \$GLOBALS['shardb_num_db'] ?? null, "
 			. "'datacenter' => DATACENTER, "
-			. "'leaked' => array_key_exists( 'shardb_setting', \$GLOBALS ) || array_key_exists( 'shardb_part', \$GLOBALS ), "
+			. "'leaked' => (bool) array_intersect( array( 'shardb_settings', 'shardb_name', 'shardb_value', 'shardb_part' ), array_keys( \$GLOBALS ) ), "
 			. ") );\n";
 
 		$path = (string) tempnam( sys_get_temp_dir(), 'shardb-settings-' );
