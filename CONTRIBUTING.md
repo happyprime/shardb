@@ -33,7 +33,8 @@ SHARDB_TEST_DB_HOST=127.0.0.1:3306 SHARDB_TEST_ROOT_PASSWORD=secret vendor/bin/p
 ```
 
 Use a throwaway server. The suite connects as root, creates `shardb_test_*` databases and the
-`shardb_app` and `shardb_read` users, and kills and locks those users' connections.
+`shardb_app` and `shardb_read` users, kills and locks those users' connections, and sets
+`max_connections` to 10 for a moment to fill the server.
 
 | Variable | Default | Use |
 | --- | --- | --- |
