@@ -602,16 +602,22 @@ class SharDB extends wpdb {
 	}
 	
 	/**
-	 * Ensure the database is connected before escaping
+	 * Escapes a string with the current connection, or the global read connection.
+	 *
+	 * The string is data, never a query: it must not reach the router.
+	 *
+	 * @param string $data The string to escape.
+	 * @return string
 	 */
-	function _real_escape( $string ) {
-
-		if ( ! $this->dbh ) {
-			$this->dbh = $this->db_connect( $string );
+	public function _real_escape( $data ) {
+		if ( ! $this->is_resource( $this->dbh ) ) {
+			$dbh = $this->db_connect( 'SELECT 1' );
+			if ( $this->is_resource( $dbh ) ) {
+				$this->dbh = $dbh;
+			}
 		}
 
-		return parent::_real_escape( $string );
-
+		return parent::_real_escape( $data );
 	}
 
 	/**
