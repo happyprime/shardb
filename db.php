@@ -662,6 +662,17 @@ class SharDB extends wpdb {
 	 * @return int number of rows
 	 */
 	function query($query) {
+		if ( ! $this->ready ) {
+			return parent::query( $query );
+		}
+
+		// Route on the query as filtered. wpdb::query() would apply the filter a second
+		// time, so it runs with the filter detached; see query_unfiltered().
+		$query = apply_filters( 'query', $query );
+		if ( ! $query ) {
+			$this->insert_id = 0;
+			return false;
+		}
 
 		// Core runs queries of its own inside wpdb::query(), such as SHOW FULL COLUMNS or
 		// SELECT CONVERT() to check a value's charset. Those may route to another handle,
@@ -678,12 +689,7 @@ class SharDB extends wpdb {
 			return false;
 		}
 
-		++$this->query_depth;
-		try {
-			$result = parent::query( $query );
-		} finally {
-			--$this->query_depth;
-		}
+		$result = $this->query_unfiltered( $query );
 
 		if ( $nested ) {
 			$this->dbh = $outer_dbh;
@@ -692,6 +698,33 @@ class SharDB extends wpdb {
 		return $result;
 
 	}
+	/**
+	 * Runs wpdb::query() with the query filter detached.
+	 *
+	 * Core's own queries inside wpdb::query() come back through query() while the filter
+	 * is detached, so only callbacks added in that time apply to them. The one core adds
+	 * there, remove_placeholder_escape(), is added again by prepare() when missing.
+	 *
+	 * @param string $query The filtered query.
+	 * @return int|bool
+	 */
+	protected function query_unfiltered( $query ) {
+		global $wp_filter;
+
+		$hook = isset( $wp_filter['query'] ) ? $wp_filter['query'] : null;
+		unset( $wp_filter['query'] );
+		++$this->query_depth;
+
+		try {
+			return parent::query( $query );
+		} finally {
+			--$this->query_depth;
+			if ( null !== $hook ) {
+				$wp_filter['query'] = $hook;
+			}
+		}
+	}
+
 	/**
 	 * Check the responsiveness of a tcp/ip daemon
 	 * @return (bool) true when $host:$post responds within $float_timeout seconds, else (bool) false
