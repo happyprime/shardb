@@ -14,10 +14,10 @@
  * @package SharDB
  */
 
-/* Copyright:	(C) 2009 Ron Rennick, All rights reserved.
-	Contributions by Luke Poland copyright:	(C) 2009 Luke Poland, All rights reserved.
-
-*/
+/*
+ * Copyright: (C) 2009 Ron Rennick, All rights reserved.
+ * Contributions by Luke Poland copyright: (C) 2009 Luke Poland, All rights reserved.
+ */
 
 /**
  * Returns the dataset, database hash, and partition that hold a site's tables.
@@ -70,6 +70,7 @@ add_filter( 'wpmu_blogs_columns', 'shardb_blog_columns' );
  *
  * @param string $column  Column name.
  * @param int    $blog_id Site ID.
+ * @return void
  */
 function shardb_blog_field( $column, $blog_id ) {
 	global $db_servers;
@@ -103,6 +104,8 @@ function shardb_migrate_action() {
 
 /**
  * Stops a request for the migration screen without the capability, or a migration step without a valid nonce.
+ *
+ * @return void
  */
 function shardb_migrate_check_request() {
 	if ( ! current_user_can( 'manage_network' ) ) {
@@ -116,6 +119,8 @@ function shardb_migrate_check_request() {
 
 /**
  * Renders the migration screen and runs the requested step.
+ *
+ * @return void
  */
 function shardb_migrate() {
 	global $wpdb, $shardb_hash_length, $shardb_dataset, $shardb_prefix, $enable_home_db;
@@ -223,6 +228,8 @@ function shardb_migrate() {
 
 /**
  * Adds the migration screen under Network Admin > Settings while db.php is not installed.
+ *
+ * @return void
  */
 function add_shardb_migrate_page() {
 	if ( class_exists( 'SharDB' ) || ! is_multisite() ) {
@@ -291,6 +298,7 @@ function shardb_copy_table( $source, $target, $table ) {
  * @param string $result  Result from shardb_copy_table(), or 'already exists'.
  * @param bool   $copied  Whether a copy was attempted.
  * @param string $db_name Target database name.
+ * @return void
  */
 function shardb_print_table_result( $table, $result, $copied, $db_name ) {
 	printf(
