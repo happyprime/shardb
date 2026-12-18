@@ -180,7 +180,7 @@ class SharDB extends wpdb {
 
 	public function get_partition_from_table( $table ) {
 		global $shardb_dataset, $db_ds_parts;
-		if( isset( $this->db_tables[$table] ) && preg_match( '|^(.*)\_(.*)$|', $db_ds_parts[$this->db_tables[$table]], $match ) )
+		if( isset( $this->db_tables[$table], $db_ds_parts[ $this->db_tables[$table] ] ) && preg_match( '|^(.*)\_(.*)$|', $db_ds_parts[$this->db_tables[$table]], $match ) )
 			return array( 'dataset' => $match[1], 'partition' => $match[2] );
 
 		return false;
@@ -281,7 +281,11 @@ class SharDB extends wpdb {
 		// host can sort just ahead of its server with an integer key.
 		$datacenter    = defined( 'DATACENTER' ) ? DATACENTER : '';
 		$server_groups = array();
-		foreach ( $this->db_servers[$dataset][$partition] as $server ) {
+		$pool = isset( $this->db_servers[ $dataset ][ $partition ] ) ? $this->db_servers[ $dataset ][ $partition ] : array();
+		if ( ! $pool ) {
+			error_log( sprintf( 'SharDB has no server for %s, table %s.', $dbhname, '' === $table ? '(none)' : $table ) );
+		}
+		foreach ( $pool as $server ) {
 			// $o = $server['read'] or $server['write']. If false, don't use this server.
 			$o = (int) $server[ $operation ];
 			if ( ! $o ) {
@@ -366,7 +370,7 @@ class SharDB extends wpdb {
 			}
 		} // end foreach ( $servers as $server )
 
-		if ( ! $this->is_resource( $this->dbhs[$dbhname] ) ) {
+		if ( ! isset( $this->dbhs[ $dbhname ] ) || ! $this->is_resource( $this->dbhs[ $dbhname ] ) ) {
 			unset( $this->dbhs[ $dbhname ] );
 			return $this->connect_failed();
 		}
