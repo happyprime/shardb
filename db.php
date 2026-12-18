@@ -610,6 +610,22 @@ class SharDB extends wpdb {
 	}
 
 	/**
+	 * Returns the charset and collation clause for CREATE TABLE.
+	 *
+	 * Core raises utf8 to utf8mb4 only once a connection is open. Before that, this opens
+	 * the global read connection, so the clause is the same before and after the first query.
+	 *
+	 * @return string
+	 */
+	public function get_charset_collate() {
+		if ( ! $this->charset_ready ) {
+			$this->db_connect( 'SELECT 1' );
+		}
+
+		return parent::get_charset_collate();
+	}
+
+	/**
 	 * Returns the server version string, opening the global read connection if needed.
 	 *
 	 * Core's version reads $this->dbh, which is null before the first query and throws a

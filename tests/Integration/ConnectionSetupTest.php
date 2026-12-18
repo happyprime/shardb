@@ -70,6 +70,19 @@ final class ConnectionSetupTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * The CREATE TABLE clause is the final utf8mb4 one even before the first query.
+	 */
+	public function test_charset_collate_is_final_before_any_query(): void {
+		$before = $this->db->get_charset_collate();
+
+		$this->assertStringStartsWith( 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_', $before );
+		$this->assertSame( array( 'global_r' ), array_keys( $this->db->dbhs ), 'Only the global read connection opens.' );
+
+		$this->db->get_var( 'SELECT 1' );
+		$this->assertSame( $before, $this->db->get_charset_collate() );
+	}
+
+	/**
 	 * An emoji round-trips through insert() into a utf8mb4 partition table.
 	 */
 	public function test_emoji_round_trips_on_a_partition(): void {

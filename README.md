@@ -74,6 +74,7 @@ SharDB routes on table names. Anything a table name cannot decide, it cannot dec
 - A query cannot join tables that live in different databases. Joining `wp_5_posts` to `wp_users` fails unless the query names each table with its database (`wpmu_c.wp_5_posts`) and both databases are on one server.
 - `SHOW TABLES` with no `LIKE` pattern lists the global database only. Code that looks for a site's tables must use `SHOW TABLES LIKE 'wp\_5\_%'` or `information_schema` with the table name.
 - A query is routed by the first table it names. A query that names tables from two sites goes to the first one's database.
+- Before the first query, `$wpdb->charset` and `$wpdb->collate` hold `DB_CHARSET` and `DB_COLLATE` as written; `utf8` becomes `utf8mb4` when the first connection opens. `$wpdb->get_charset_collate()` opens a connection first, so use it to build `CREATE TABLE` statements.
 
 ## Upgrading to 3.0.0
 
