@@ -187,13 +187,17 @@ class SharDB extends wpdb {
 	}
 
 	/**
-	 * Figure out which database server should handle the query, and connect to it.
-	 * @param string query
-	 * @return resource mysql database connection
+	 * Returns the connection a query routes to, opening it if needed.
+	 *
+	 * Called with a bool or nothing, as core's check_connection() and setup code do, it
+	 * makes sure some connection is open and returns a bool.
+	 *
+	 * @param string|bool $query The query to route, or core's $allow_bail flag.
+	 * @return mysqli|bool The handle, or false after a failed connect. A bool for core's call shape.
 	 */
 	public function db_connect( $query = '' ) {
 
-		global $vip_db, $shardb_local_db, $enable_home_db;
+		global $shardb_local_db, $enable_home_db;
 
 		if( $this->never_connected ) {
 			$this->never_connected = false;
@@ -620,8 +624,9 @@ class SharDB extends wpdb {
 	}
 
 	/**
-	 * Disconnect and remove connection from open connections list
-	 * @param string $dbhname
+	 * Closes a connection and forgets every name that points to it.
+	 *
+	 * @param string $dbhname A handle name such as "global_r".
 	 */
 	public function disconnect( $dbhname ) {
 		$dbh   = isset( $this->dbhs[ $dbhname ] ) ? $this->dbhs[ $dbhname ] : null;
@@ -649,10 +654,12 @@ class SharDB extends wpdb {
 			@mysqli_close( $dbh );
 		}
 	}
+
 	/**
-	 * Basic query. See docs for more details.
-	 * @param string $query
-	 * @return int number of rows
+	 * Routes a query to its database and runs it.
+	 *
+	 * @param string $query The query.
+	 * @return int|bool As wpdb::query(): rows affected or selected, true for DDL, false on error.
 	 */
 	public function query($query) {
 		if ( ! $this->ready ) {
@@ -689,8 +696,8 @@ class SharDB extends wpdb {
 		}
 
 		return $result;
-
 	}
+
 	/**
 	 * Runs wpdb::query() with the query filter detached.
 	 *
