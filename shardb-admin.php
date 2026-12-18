@@ -44,7 +44,7 @@ function shardb_get_ds_part_from_blog_id( $blog_id ) {
 
 // show dataset/partition on site admin blogs screen
 function shardb_blog_columns( $columns ) {
-	if( class_exists( 'SharDB' ) )
+	if( class_exists( 'SharDB' ) && current_user_can( 'manage_network' ) )
 		$columns[ 'shardb' ] = __( 'Dataset / Partition' );
 	else
 		remove_action( 'manage_sites_custom_column', 'shardb_blog_field' );
@@ -78,8 +78,8 @@ function shardb_migrate() {
 	echo '<div class="wrap">';
 	echo '<h1>' . __( 'SharDB Migration', 'shardb' ) . '</h1>';
 
-	$action = isset( $_GET['action'] ) ? $_GET['action'] : 'show';
-	$url = add_query_arg( array( 'page' => 'shardb_migrate' ), network_admin_url( 'settings.php' ) );
+	$action = shardb_migrate_action();
+	$url = add_query_arg( array( 'page' => 'shardb_migrate', '_wpnonce' => wp_create_nonce( 'shardb_migrate' ) ), network_admin_url( 'settings.php' ) );
 	$start_url = add_query_arg( array( 'action' => 'migrate' ), $url );
 	$global_url = add_query_arg( array( 'action' => 'global' ), $url );
 
@@ -142,9 +142,37 @@ function shardb_migrate() {
 	}
 	echo '</div>';
 }
+/**
+ * Returns the requested migration step: 'migrate', 'global', or 'show'.
+ *
+ * @return string
+ */
+function shardb_migrate_action() {
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The nonce is checked in shardb_migrate_check_request().
+	$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : 'show';
+
+	return in_array( $action, array( 'migrate', 'global' ), true ) ? $action : 'show';
+}
+
+/**
+ * Stops a request for the migration screen without the capability, or a migration step without a valid nonce.
+ */
+function shardb_migrate_check_request() {
+	if ( ! current_user_can( 'manage_network' ) ) {
+		wp_die( esc_html__( 'Sorry, you are not allowed to access this page.', 'shardb' ), 403 );
+	}
+
+	if ( 'show' !== shardb_migrate_action() ) {
+		check_admin_referer( 'shardb_migrate' );
+	}
+}
+
 function add_shardb_migrate_page() {
-	if( !class_exists( 'SharDB' ) && is_multisite() )
-		add_submenu_page( 'settings.php', 'SharDB Migration', 'SharDB Migration', 'manage_network', 'shardb_migrate', 'shardb_migrate' );
+	if( !class_exists( 'SharDB' ) && is_multisite() ) {
+		$hook = add_submenu_page( 'settings.php', 'SharDB Migration', 'SharDB Migration', 'manage_network', 'shardb_migrate', 'shardb_migrate' );
+		if ( $hook )
+			add_action( 'load-' . $hook, 'shardb_migrate_check_request' );
+	}
 }
 add_action( 'network_admin_menu', 'add_shardb_migrate_page' );
 
