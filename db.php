@@ -159,7 +159,7 @@ class SharDB extends wpdb {
 	 * @return unknown
 	 */
 	function get_ds_part_from_table( $table ) {
-		global $shardb_hash_length, $shardb_dataset, $shardb_num_db, $vip_db;
+		global $shardb_hash_length, $shardb_dataset, $vip_db, $db_ds_parts;
 		
 		$table = str_replace( '\\', '', $table );
 
@@ -172,11 +172,12 @@ class SharDB extends wpdb {
 		$hash = substr( md5( $matches[ 1 ] ), 0, $shardb_hash_length );
 		$partition = hexdec( $hash );
 		$table_blog_id = $matches[ 1 ];
-// VIP Blog Check.
-// Added by: Luke Poland
-		if ( is_array( $vip_db ) && array_key_exists( $table_blog_id, $vip_db ) )
-			$partition = $shardb_num_db + intval( $vip_db[ $table_blog_id ] );
-// End VIP Addition
+		// $vip_db holds database names. Map the name to its partition as add_db_server() recorded it.
+		if ( is_array( $vip_db ) && isset( $vip_db[ $table_blog_id ], $db_ds_parts[ $vip_db[ $table_blog_id ] ] )
+			&& preg_match( '|^(.*)_(.*)$|', $db_ds_parts[ $vip_db[ $table_blog_id ] ], $match ) ) {
+			$dataset   = $match[1];
+			$partition = (int) $match[2];
+		}
 		return compact( 'dataset', 'hash', 'partition' );
 	}
 
