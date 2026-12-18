@@ -3,7 +3,9 @@
 // If you have multiple datacenters you can come up with your own datacenter
 // detection logic (php_uname?). This helps ensure the web servers try to
 // connect to the nearest database servers first, then distant ones.
-define( 'DATACENTER', '' );
+if ( ! defined( 'DATACENTER' ) ) {
+	define( 'DATACENTER', '' );
+}
 
 function add_slave($read, $host, $lhost = '', $user = DB_USER, $password = DB_PASSWORD) {
 	global $slaves;
@@ -88,12 +90,12 @@ function add_db_server($ds, $part, $dc, $read, $write, $host, $lhost, $name, $us
 
 //dataset, partition, datacenter, R, W,             internet host:port,     internal network host:port,   database,        user,        password
 
-add_db_server( 'global', 0,    '', 1, 1,    DB_HOST, DB_HOST, $shardb_prefix . 'global', DB_USER, DB_PASSWORD );
+add_db_server( 'global', 0,    '', 1, 1,    DB_HOST, DB_HOST, ( $shardb_prefix ?? '' ) . 'global', DB_USER, DB_PASSWORD );
 // Next line populates 'global' dataset from wp-config.php for instant compatibility. Remove it when you put your settings here.
 // add_db_server('global', 0,    '', 1, 1,    DB_HOST, DB_HOST, DB_NAME, DB_USER, DB_PASSWORD);
 
 // build the shard dataset
-$have_slaves = is_array($slaves) && (count($slaves) > 0);
+$have_slaves = ! empty( $slaves ) && is_array( $slaves );
 if(isset($shardb_hash_length) && $shardb_hash_length > 0 && $shardb_hash_length < 4 ) {
 	$fmt = "{$shardb_prefix}%0{$shardb_hash_length}x";
 	$shardb_num_db = 1 << ($shardb_hash_length*4);
@@ -112,7 +114,7 @@ if(isset($shardb_hash_length) && $shardb_hash_length > 0 && $shardb_hash_length 
 	$numdbs_added = $shardb_num_db;
 	
 	// Enable home db?
-    if ($enable_home_db === true) {
+    if ( ! empty( $enable_home_db ) ) {
         add_db_server($shardb_dataset, $numdbs_added, '', $shardb_master_read, 1, DB_HOST, DB_HOST, $shardb_prefix .'home', DB_USER, DB_PASSWORD);
 		if($have_slaves) {
 			foreach($slaves as $s) {
@@ -122,7 +124,7 @@ if(isset($shardb_hash_length) && $shardb_hash_length > 0 && $shardb_hash_length 
     }
     $numdbs_added++;
 	// VIP databases
-    if ( is_numeric($num_vipdbs) and $num_vipdbs > 0 ) {
+    if ( isset( $num_vipdbs ) && is_numeric( $num_vipdbs ) && $num_vipdbs > 0 ) {
         for($d=1;$d<=$num_vipdbs;$d++) {
             add_db_server($shardb_dataset, $numdbs_added, '', $shardb_master_read, 1, DB_HOST, DB_HOST, $shardb_prefix .'vip'. $d, DB_USER, DB_PASSWORD);
 			if($have_slaves) {
@@ -186,6 +188,6 @@ function add_vip_blog( $blog_id, $db ) {
 
 
 // VIP DB's
-if ( $enable_home_db === true )
-	add_vip_blog( 1, 'home' );    // home blog
-?>
+if ( ! empty( $enable_home_db ) ) {
+	add_vip_blog( 1, 'home' );
+}
