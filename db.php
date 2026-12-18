@@ -130,15 +130,16 @@ class SharDB extends wpdb {
 	}
 
 	/**
-	 * Determine the likelihood that this query could alter anything
-	 * @param string query
+	 * Returns whether a query must go to a primary.
+	 *
+	 * SELECT, SHOW, DESCRIBE, and DESC read. Every other statement counts as a write.
+	 *
+	 * @param string $q The query.
 	 * @return bool
 	 */
 	public function is_write_query( $q ) {
-		// Quick and dirty: only send SELECT statements to slaves
 		$q = ltrim( $this->strip_leading_comments( (string) $q ), "\r\n\t (" );
-		$word = strtoupper( substr( $q, 0, 6 ) );
-		return 'SELECT' != $word;
+		return ! preg_match( '/^(?:SELECT|SHOW|DESCRIBE|DESC)\b/i', $q );
 	}
 
 	/**
@@ -238,8 +239,8 @@ class SharDB extends wpdb {
 			$dbhname = $dataset = 'global';
 		}
 		// A query core runs inside wpdb::query() for the same dataset and partition uses the
-		// outer query's handle. Its SHOW FULL COLUMNS counts as a write, and opening the
-		// write handle would close the read handle the outer query is about to use.
+		// outer query's handle. Opening the write handle there would close the read handle
+		// the outer query is about to use.
 		if ( $this->query_depth > 0 && $this->is_resource( $this->dbh ) ) {
 			foreach ( array( '_r', '_w' ) as $mode ) {
 				if ( isset( $this->dbhs[ $dbhname . $mode ] ) && $this->dbhs[ $dbhname . $mode ] === $this->dbh ) {

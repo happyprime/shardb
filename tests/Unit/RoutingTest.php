@@ -268,7 +268,7 @@ final class RoutingTest extends TestCase {
 	 * A VIP blog's tables route to the VIP database's partition, as db-settings.php numbers it.
 	 */
 	public function test_vip_blog_routes_to_its_vip_database(): void {
-		add_vip_blog( '24', 'vip1' );
+		add_vip_blog( 24, 'vip1' );
 
 		$expected = $GLOBALS['db_ds_parts'][ Env::PREFIX . 'vip1' ];
 
@@ -316,11 +316,17 @@ final class RoutingTest extends TestCase {
 			'update'          => array( "UPDATE wp_7_posts SET post_title = 'x'", true ),
 			'delete'          => array( 'DELETE FROM wp_7_posts', true ),
 			'create'          => array( 'CREATE TABLE wp_7_x (id int)', true ),
+			'show columns'    => array( 'SHOW FULL COLUMNS FROM `wp_7_posts`', false ),
+			'show tables'     => array( "SHOW TABLES LIKE 'wp_7_posts'", false ),
+			'describe'        => array( 'DESCRIBE wp_7_posts', false ),
+			'desc'            => array( 'desc wp_7_posts', false ),
+			'explain'         => array( 'EXPLAIN SELECT 1', true ),
+			'set'             => array( 'SET NAMES utf8mb4', true ),
 		);
 	}
 
 	/**
-	 * Reads are not writes and everything else is.
+	 * SELECT, SHOW, and DESCRIBE read; everything else counts as a write.
 	 *
 	 * @dataProvider data_write_queries
 	 *
