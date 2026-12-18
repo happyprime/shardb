@@ -15,7 +15,7 @@ if ( ! class_exists( 'wpdb' ) ) {
 global $shardb_hash_length;
 
 if ( ! isset( $shardb_hash_length ) ) {
-	$wpdb = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+	$wpdb = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited, VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable -- Setting $wpdb is what a db.php drop-in is for.
 	return;
 }
 
@@ -458,8 +458,8 @@ if ( is_multisite() ) :
 				$operation = 'read';
 			}
 
-			if ( isset( $this->dbhs[ $dbhname ] ) && $this->is_resource( $this->dbhs[ $dbhname ] ) ) { // We're already connected!
-				// Keep this connection at the top of the stack to prevent disconnecting frequently-used connections
+			if ( isset( $this->dbhs[ $dbhname ] ) && $this->is_resource( $this->dbhs[ $dbhname ] ) ) {
+				// Move the name to the end of the list: the most recently used.
 				$k = array_search( $dbhname, $this->open_connections, true );
 				if ( false !== $k ) {
 					unset( $this->open_connections[ $k ] );
@@ -489,10 +489,10 @@ if ( is_multisite() ) :
 			$server_groups = array();
 			$pool          = isset( $this->db_servers[ $dataset ][ $partition ] ) ? $this->db_servers[ $dataset ][ $partition ] : array();
 			if ( ! $pool ) {
-				error_log( sprintf( 'SharDB has no server for %s, table %s.', $dbhname, '' === $table ? '(none)' : $table ) );
+				error_log( sprintf( 'SharDB has no server for %s, table %s.', $dbhname, '' === $table ? '(none)' : $table ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Connection details go to the PHP error log, never the response.
 			}
 			foreach ( $pool as $server ) {
-				// $o = $server['read'] or $server['write']. If false, don't use this server.
+				// Priority for this operation. 0 means the server does not take it.
 				$o = (int) $server[ $operation ];
 				if ( ! $o ) {
 					continue;
@@ -515,7 +515,7 @@ if ( is_multisite() ) :
 				$server_groups[ $o * 2 ][] = $server;
 			}
 
-			// Randomize each group and add its members to
+			// Shuffle within a priority, then try the priorities in order.
 			$servers = array();
 			ksort( $server_groups );
 			foreach ( $server_groups as $group ) {
@@ -525,7 +525,6 @@ if ( is_multisite() ) :
 				$servers = array_merge( $servers, $group );
 			}
 
-			// at the following index # we have no choice but to connect
 			$max_server_index = count( $servers ) - 1;
 
 			$connected = null;
@@ -542,14 +541,12 @@ if ( is_multisite() ) :
 					$host = $host_data[3] ? '[' . $host_data[0] . ']' : $host_data[0];
 					$port = $host_data[1] ? $host_data[1] : 3306;
 
-					// reduce the timeout if the host is on the lan
-					$mctime = 0.2; // Default
+					$mctime = 0.2;
 					if ( $shardb_local_db || 'lan' === strtolower( substr( $host, -3 ) ) ) {
 						$mctime = 0.05;
 					}
 				}
 
-				// connect if necessary or possible
 				if ( ! $probe || $this->check_tcp_responsiveness( $host, $port, $mctime ) ) {
 					$this->dbhs[ $dbhname ] = $this->connect_server( $server );
 				} else {
@@ -567,6 +564,7 @@ if ( is_multisite() ) :
 
 				} else {
 
+					// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Connection details go to the PHP error log, never the response.
 					error_log(
 						sprintf(
 							'SharDB could not connect to %s (database %s) for %s, table %s: %d %s',
@@ -580,7 +578,7 @@ if ( is_multisite() ) :
 					);
 
 				}
-			} // end foreach ( $servers as $server )
+			}
 
 			if ( null === $connected ) {
 				unset( $this->dbhs[ $dbhname ] );
@@ -596,7 +594,7 @@ if ( is_multisite() ) :
 
 			$this->used_servers[ $dbhname ] = $this->last_used_server;
 
-			// Close current and prevent future read-only connections to the written cluster
+			// After a write, reads of this dataset and partition share the write handle, so they see the write.
 			if ( $write ) {
 
 				if ( isset( $this->dbhs[ $read_dbh ] ) && $this->dbhs[ $read_dbh ] !== $this->dbhs[ $dbhname ] ) {
@@ -650,7 +648,7 @@ if ( is_multisite() ) :
 			$dbh   = mysqli_init();
 			$flags = defined( 'MYSQL_CLIENT_FLAGS' ) ? MYSQL_CLIENT_FLAGS : 0;
 
-			// The caller logs the failure.
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- connect_errno is checked below and the caller logs it.
 			@mysqli_real_connect( $dbh, $host, $server['user'], $server['password'], null, $port, $socket, $flags );
 			if ( $dbh->connect_errno ) {
 				$this->connect_error = array( $dbh->connect_errno, $dbh->connect_error );
@@ -754,8 +752,8 @@ if ( is_multisite() ) :
 		 * @param bool $allow_bail Not used. A failed reconnect always stops the request.
 		 * @return bool Whether a working connection is in place.
 		 */
-		public function check_connection( $allow_bail = true ) {
-			// The handle can be dead; any warning is beside the point.
+		public function check_connection( $allow_bail = true ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable -- Matches wpdb::check_connection().
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- The handle can be dead; the result is checked.
 			if ( $this->is_resource( $this->dbh ) && false !== @mysqli_query( $this->dbh, 'DO 1' ) ) {
 				return true;
 			}
@@ -810,7 +808,7 @@ if ( is_multisite() ) :
 		 * @param string $data The string to escape.
 		 * @return string
 		 */
-		public function _real_escape( $data ) {
+		public function _real_escape( $data ) { // phpcs:ignore PSR2.Methods.MethodDeclaration.Underscore -- Overrides wpdb::_real_escape().
 			if ( ! $this->is_resource( $this->dbh ) ) {
 				$dbh = $this->db_connect( 'SELECT 1' );
 				if ( $this->is_resource( $dbh ) ) {
@@ -879,7 +877,7 @@ if ( is_multisite() ) :
 			}
 
 			if ( $this->is_resource( $dbh ) ) {
-				// Closing a connection the server already dropped can warn; it is closed either way.
+				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Closing a connection the server already dropped can warn; it is closed either way.
 				@mysqli_close( $dbh );
 			}
 		}
@@ -949,7 +947,7 @@ if ( is_multisite() ) :
 			} finally {
 				--$this->query_depth;
 				if ( null !== $hook ) {
-					$wp_filter['query'] = $hook;
+					$wp_filter['query'] = $hook; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Puts back the hook detached above.
 				}
 			}
 		}
@@ -963,13 +961,13 @@ if ( is_multisite() ) :
 		 * @return bool
 		 */
 		public function check_tcp_responsiveness( $host, $port, $float_timeout ) {
-			// A refused probe is an expected outcome, not an error to report.
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_fsockopen -- A TCP probe, not a file. A refused probe warns; the result is checked.
 			$socket = @fsockopen( $host, $port, $errno, $errstr, $float_timeout );
 			if ( false === $socket ) {
 				$this->tcp_responsive = "false [ > $float_timeout] ($errno) '$errstr'";
 				return false;
 			}
-			fclose( $socket );
+			fclose( $socket ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closes the probe socket.
 			$this->tcp_responsive = 'true';
 			return true;
 		}
@@ -984,7 +982,7 @@ if ( is_multisite() ) :
 		public function set_prefix( $prefix, $set_table_names = true ) {
 
 			if ( preg_match( '|[^a-z0-9_]|i', $prefix ) ) {
-				return new WP_Error( 'invalid_db_prefix', /*WP_I18N_DB_BAD_PREFIX*/'Invalid database prefix'/*/WP_I18N_DB_BAD_PREFIX*/ );
+				return new WP_Error( 'invalid_db_prefix', 'Invalid database prefix' );
 			}
 
 			$old_prefix = '';
@@ -1080,5 +1078,5 @@ if ( is_multisite() ) :
 		}
 	} // class SharDB
 
-	$wpdb = new SharDB( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
-endif; // is_multisite()
+	$wpdb = new SharDB( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited, VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable -- Setting $wpdb is what a db.php drop-in is for.
+endif;
