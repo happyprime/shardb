@@ -1,14 +1,18 @@
 <?php
-/*
-Plugin Name: SharDB site admin utilities
-Plugin URI: http://wpmututorials.com/plugins/shardb/
-Description: A Multi-database plugin for WordPress networks
-Version: 2.7.7
-Author: Ron Rennick
-Author URI: http://ronandandrea.com/
-Network: true
- 
-*/
+/**
+ * Plugin Name:       SharDB site admin utilities
+ * Plugin URI:        https://github.com/happyprime/shardb
+ * Description:       A Multi-database plugin for WordPress networks
+ * Version:           3.0.0
+ * Requires at least: 6.9
+ * Requires PHP:      8.2
+ * Author:            Ron Rennick
+ * Author URI:        http://ronandandrea.com/
+ * Network:           true
+ * Text Domain:       shardb
+ *
+ * @package SharDB
+ */
 /* Copyright:	(C) 2009 Ron Rennick, All rights reserved.  
 	Contributions by Luke Poland copyright:	(C) 2009 Luke Poland, All rights reserved.
 	
@@ -17,7 +21,8 @@ function shardb_get_ds_part_from_blog_id( $blog_id ) {
 	global $shardb_hash_length, $shardb_dataset, $shardb_num_db, $vip_db, $shardb_prefix, $enable_home_db, $db_ds_parts;
 	
 	if( !$enable_home_db && $blog_id < 2 && defined( 'MULTISITE' ) ) {
-		$dataset = 'global'; 
+		$dataset = 'global';
+		$hash = 'global';
 		$partition = 0;
 	} elseif( isset( $shardb_hash_length ) ) {
 		$dataset = $shardb_dataset; 
@@ -25,7 +30,7 @@ function shardb_get_ds_part_from_blog_id( $blog_id ) {
 		$partition = hexdec( $hash );
 // VIP Blog Check.
 // Added by: Luke Poland
-		if ( is_array( $vip_db ) && array_key_exists( $blog_id, $vip_db ) ) {
+		if ( is_array( $vip_db ) && isset( $vip_db[ $blog_id ], $db_ds_parts[ $vip_db[ $blog_id ] ] ) ) {
 			$ds_part = explode( '_', $db_ds_parts[$vip_db[$blog_id]] );
 			$partition = array_pop( $ds_part );
 			$hash = str_replace( $shardb_prefix, '', $vip_db[$blog_id] );
@@ -42,7 +47,7 @@ function shardb_blog_columns( $columns ) {
 	if( class_exists( 'SharDB' ) )
 		$columns[ 'shardb' ] = __( 'Dataset / Partition' );
 	else
-		remove_action( 'manage_blogs_custom_column', 'shardb_blog_field' );
+		remove_action( 'manage_sites_custom_column', 'shardb_blog_field' );
 	return $columns;
 }
 add_filter( 'wpmu_blogs_columns', 'shardb_blog_columns' );
@@ -52,10 +57,11 @@ function shardb_blog_field( $column, $blog_id ) {
 	
 	if ( $column == 'shardb' ) {
 		$ds_part = shardb_get_ds_part_from_blog_id( $blog_id );
-		echo $ds_part[ 'dataset' ] . ' / ' . $db_servers[ $ds_part[ 'dataset' ] ][ $ds_part[ 'partition' ] ][ 0 ][ 'name' ];
+		if ( $ds_part )
+			echo $ds_part[ 'dataset' ] . ' / ' . ( $db_servers[ $ds_part[ 'dataset' ] ][ $ds_part[ 'partition' ] ][ 0 ][ 'name' ] ?? '' );
 	}
 }
-add_action( 'manage_sites_custom_column', 'shardb_blog_field', 10, 3 );
+add_action( 'manage_sites_custom_column', 'shardb_blog_field', 10, 2 );
 
 function shardb_migrate() {
 	global $wpdb, $shardb_hash_length, $shardb_dataset, $shardb_num_db, $vip_db, $shardb_prefix, $enable_home_db;
@@ -70,8 +76,7 @@ function shardb_migrate() {
 		die();
 	}
 	echo '<div class="wrap">';
-	screen_icon();
-	echo '<h2>' . __( 'SharDB Migration', 'shardb' ) . '</h2>';
+	echo '<h1>' . __( 'SharDB Migration', 'shardb' ) . '</h1>';
 
 	$action = isset( $_GET['action'] ) ? $_GET['action'] : 'show';
 	$url = add_query_arg( array( 'page' => 'shardb_migrate' ), network_admin_url( 'settings.php' ) );
@@ -89,7 +94,7 @@ function shardb_migrate() {
 				echo '<p>' . __( 'All done!' ) . '</p>';
 				break;
 			}
-			$shards = array();
+			$errors = array();
 			echo '<ul>';
 			$count = 0;
 			foreach( $sites as $site ) {
@@ -169,6 +174,7 @@ function shardb_migrate_site_tables( $blog_id, $siteurl, &$source_object, $shard
 			echo "<ul>\n";
 		$new_tables = $target_object->get_col( $query );
 		$old_db_name = '';
+		$blog_tables = array();
 		foreach( $site_tables as $t ) {
 			if( $old_db_name ) {
 				$db_name = $old_db_name;
@@ -275,4 +281,3 @@ function shardb_migrate_global_tables( &$source_object, $display = true ) {
 	}
 	return $errors;
 }
-?>
