@@ -735,7 +735,7 @@ if ( is_multisite() ) :
 			}
 
 			try {
-				return (bool) $link->thread_id;
+				return (bool) mysqli_thread_id( $link );
 			} catch ( Error $e ) {
 				// "mysqli object is already closed".
 				return false;
@@ -985,10 +985,8 @@ if ( is_multisite() ) :
 				return new WP_Error( 'invalid_db_prefix', 'Invalid database prefix' );
 			}
 
-			$old_prefix = '';
-			if ( isset( $this->base_prefix ) ) {
-				$old_prefix = $this->base_prefix;
-			}
+			// Null before the first call.
+			$old_prefix = (string) $this->base_prefix;
 
 			$this->base_prefix = $prefix;
 
