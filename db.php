@@ -1,4 +1,12 @@
 <?php
+/**
+ * SharDB: a wpdb drop-in that routes each query to a database by its table name.
+ *
+ * Settings come from db-settings.php. While $shardb_hash_length is unset, core's wpdb loads.
+ *
+ * @package SharDB
+ */
+
 // WordPress 6.1 and later load class-wpdb.php before the drop-in.
 if ( ! class_exists( 'wpdb' ) ) {
 	require_once ABSPATH . WPINC . '/class-wpdb.php';
@@ -12,17 +20,73 @@ if ( ! isset( $shardb_hash_length ) ) {
 }
 
 if ( is_multisite() ) :
+	/**
+	 * Routes each query to the database that holds its table, with one connection per
+	 * dataset, partition, and read or write mode.
+	 */
 	class SharDB extends wpdb {
-		public $ready           = true;
-		public $never_connected = true;
-		public $site_tables     = false;
-		public $blog_tables     = false;
-		public $all_tables      = false;
-		public $user_tables     = array();
 
-		// Core's set_prefix() and set_blog_id() write these too without declaring them.
+		/**
+		 * Whether queries may run. close() clears it; db_connect() sets it again.
+		 *
+		 * @var bool
+		 */
+		public $ready = true;
+
+		/**
+		 * Whether db_connect() has yet to run its one-time setup.
+		 *
+		 * @var bool
+		 */
+		public $never_connected = true;
+
+		/**
+		 * Site table names: core's blog tables and old tables.
+		 *
+		 * @var string[]|false
+		 */
+		public $site_tables = false;
+
+		/**
+		 * Core's blog table names.
+		 *
+		 * @var string[]|false
+		 */
+		public $blog_tables = false;
+
+		/**
+		 * Every table name, global and site.
+		 *
+		 * @var string[]|false
+		 */
+		public $all_tables = false;
+
+		/**
+		 * Core's global table names without the multisite ones.
+		 *
+		 * @var string[]
+		 */
+		public $user_tables = array();
+
+		/**
+		 * Deprecated table name. Core's set_prefix() and set_blog_id() write it without declaring it.
+		 *
+		 * @var string|null
+		 */
 		public $categories;
+
+		/**
+		 * Deprecated table name. Core's set_prefix() and set_blog_id() write it without declaring it.
+		 *
+		 * @var string|null
+		 */
 		public $post2cat;
+
+		/**
+		 * Deprecated table name. Core's set_prefix() and set_blog_id() write it without declaring it.
+		 *
+		 * @var string|null
+		 */
 		public $link2cat;
 
 		/**
@@ -36,28 +100,139 @@ if ( is_multisite() ) :
 		 * Open handles keyed by "<dataset>_<partition>_r" or "_w", or "global_r" and "global_w".
 		 * After a write, the read name holds the write handle.
 		 *
-		 * @var array<string, mysqli>
+		 * @var array<string, mysqli|false>
 		 */
-		public $dbhs       = array();
-		public $db_servers = array();
-		public $db_tables  = array();
+		public $dbhs = array();
 
-		public $persistent       = false;
-		public $max_connections  = 10;
-		public $srtm             = false;
-		public $db_connections   = array();
+		/**
+		 * Servers by dataset and partition, from add_db_server(). A reference to the global $db_servers.
+		 *
+		 * @var array<string, array<int|string, list<array<string, mixed>>>>
+		 */
+		public $db_servers = array();
+
+		/**
+		 * Database names by table, from add_db_table(). A reference to the global $db_tables.
+		 *
+		 * @var array<string, string>
+		 */
+		public $db_tables = array();
+
+		/**
+		 * Whether to open persistent connections, with the p: host prefix.
+		 *
+		 * @var bool
+		 */
+		public $persistent = false;
+
+		/**
+		 * Open connections past which the least recently used one closes.
+		 *
+		 * @var int
+		 */
+		public $max_connections = 10;
+
+		/**
+		 * Whether every read goes to a primary. See send_reads_to_masters().
+		 *
+		 * @var bool
+		 */
+		public $srtm = false;
+
+		/**
+		 * User and host of each connection opened, with the seconds it took.
+		 *
+		 * @var list<array{0: string, 1: string}>
+		 */
+		public $db_connections = array();
+
+		/**
+		 * Names of the open handles, least recently used first.
+		 *
+		 * @var array<int, string>
+		 */
 		public $open_connections = array();
+
+		/**
+		 * Host of the connection the last query used.
+		 *
+		 * @var string|null
+		 */
 		public $current_host;
+
+		/**
+		 * Host by handle name.
+		 *
+		 * @var array<string, string>
+		 */
 		public $dbh2host = array();
+
+		/**
+		 * Host and database of the connection the last query used.
+		 *
+		 * @var array{server: string, db: string}|null
+		 */
 		public $last_used_server;
-		public $used_servers     = array();
-		public $written_servers  = array();
-		public $last_table       = '';
-		public $tcp_responsive   = null;
-		protected $query_depth   = 0;
+
+		/**
+		 * Host and database by handle name.
+		 *
+		 * @var array<string, array{server: string, db: string}>
+		 */
+		public $used_servers = array();
+
+		/**
+		 * Write handle names that have taken a write in this request.
+		 *
+		 * @var array<string, true>
+		 */
+		public $written_servers = array();
+
+		/**
+		 * Table the last query routed on, or '' for none.
+		 *
+		 * @var string
+		 */
+		public $last_table = '';
+
+		/**
+		 * Result of the last TCP probe, for debugging.
+		 *
+		 * @var string|null
+		 */
+		public $tcp_responsive = null;
+
+		/**
+		 * How many wpdb::query() calls are running, so a query core runs inside one can tell.
+		 *
+		 * @var int
+		 */
+		protected $query_depth = 0;
+
+		/**
+		 * Whether init_charset() has run with a connection open.
+		 *
+		 * @var bool
+		 */
 		protected $charset_ready = false;
+
+		/**
+		 * Error number and message of the last failed connect.
+		 *
+		 * @var array{0: int, 1: string}
+		 */
 		protected $connect_error = array( 0, '' );
 
+		/**
+		 * Reads the server and table maps from db-settings.php and sets up the table lists.
+		 *
+		 * Opens no connection.
+		 *
+		 * @param string $dbuser     Database user.
+		 * @param string $dbpassword Database password.
+		 * @param string $dbname     Database name.
+		 * @param string $dbhost     Database host.
+		 */
 		public function __construct(
 			$dbuser,
 			#[\SensitiveParameter]
@@ -145,19 +320,22 @@ if ( is_multisite() ) :
 		}
 
 		/**
-		 * Set a flag to prevent reading from slaves which might be lagging after a write
+		 * Sends every later read to a primary, so a lagging replica cannot hide a write.
+		 *
+		 * @return void
 		 */
 		public function send_reads_to_masters() {
 			$this->srtm = true;
 		}
 
 		/**
-		 * Get the dataset and partition from the table name. E.g.:
-		 * wp_ds_{$dataset}_{$partition}_tablename where $partition is ctype_digit
-		 * wp_{$dataset}_{$hash}_tablename where $hash is 1-3 chars of ctype_xdigit
+		 * Resolves a wp_<blog_id>_ table to its dataset and partition.
 		 *
-		 * @param unknown_type $table
-		 * @return unknown
+		 * The partition is the first $shardb_hash_length hex characters of md5( blog_id ), or
+		 * the partition of the database add_vip_blog() names for the site.
+		 *
+		 * @param string $table Table name.
+		 * @return array{dataset: string, hash: string, partition: int|float}|false False for a table that is not a site table.
 		 */
 		public function get_ds_part_from_table( $table ) {
 			global $shardb_hash_length, $shardb_dataset, $vip_db, $db_ds_parts;
@@ -183,8 +361,14 @@ if ( is_multisite() ) :
 			return compact( 'dataset', 'hash', 'partition' );
 		}
 
+		/**
+		 * Resolves a table mapped with add_db_table() to its dataset and partition.
+		 *
+		 * @param string $table Table name.
+		 * @return array{dataset: string, partition: string}|false False for a table that is not mapped, or is mapped to a database with no server.
+		 */
 		public function get_partition_from_table( $table ) {
-			global $shardb_dataset, $db_ds_parts;
+			global $db_ds_parts;
 			if ( isset( $this->db_tables[ $table ], $db_ds_parts[ $this->db_tables[ $table ] ] ) && preg_match( '|^(.*)\_(.*)$|', $db_ds_parts[ $this->db_tables[ $table ] ], $match ) ) {
 				return array(
 					'dataset'   => $match[1],
@@ -439,7 +623,7 @@ if ( is_multisite() ) :
 		 *
 		 * On failure, $connect_error holds the error number and message.
 		 *
-		 * @param array $server A server entry from add_db_server().
+		 * @param array<string, mixed> $server A server entry from add_db_server().
 		 * @return mysqli|false
 		 */
 		protected function connect_server( $server ) {
@@ -507,8 +691,9 @@ if ( is_multisite() ) :
 		 *
 		 * A charset or collate key in the server entry wins over the global value.
 		 *
-		 * @param mysqli $dbh    The new connection.
-		 * @param array  $server A server entry from add_db_server().
+		 * @param mysqli               $dbh    The new connection.
+		 * @param array<string, mixed> $server A server entry from add_db_server().
+		 * @return void
 		 */
 		protected function set_up_connection( $dbh, $server ) {
 			// Core's charset and SQL mode helpers read $this->dbh.
@@ -560,7 +745,7 @@ if ( is_multisite() ) :
 		/**
 		 * Replaces the current connection when it has gone away.
 		 *
-		 * wpdb::query() calls this after error 2006 and runs the query again if it returns
+		 * Core's wpdb::query() calls this after error 2006 and runs the query again if it returns
 		 * true. The new connection serves the same dataset, partition, and mode as the last
 		 * query. If no server takes it, connect_failed() stops the request.
 		 *
@@ -668,6 +853,7 @@ if ( is_multisite() ) :
 		 * Closes a connection and forgets every name that points to it.
 		 *
 		 * @param string $dbhname A handle name such as "global_r".
+		 * @return void
 		 */
 		public function disconnect( $dbhname ) {
 			$dbh   = isset( $this->dbhs[ $dbhname ] ) ? $this->dbhs[ $dbhname ] : null;
@@ -767,9 +953,12 @@ if ( is_multisite() ) :
 		}
 
 		/**
-		 * Check the responsiveness of a tcp/ip daemon
+		 * Returns whether a TCP port accepts a connection within a timeout.
 		 *
-		 * @return (bool) true when $host:$post responds within $float_timeout seconds, else (bool) false
+		 * @param string $host          Host name or address. An IPv6 address is in brackets.
+		 * @param int    $port          Port.
+		 * @param float  $float_timeout Seconds to wait.
+		 * @return bool
 		 */
 		public function check_tcp_responsiveness( $host, $port, $float_timeout ) {
 			// A refused probe is an expected outcome, not an error to report.
@@ -783,6 +972,13 @@ if ( is_multisite() ) :
 			return true;
 		}
 
+		/**
+		 * Sets the base table prefix, and the table names when asked.
+		 *
+		 * @param string $prefix          Base table prefix.
+		 * @param bool   $set_table_names Whether to set the table name properties.
+		 * @return string|WP_Error The previous base prefix, or an error for a prefix with invalid characters.
+		 */
 		public function set_prefix( $prefix, $set_table_names = true ) {
 
 			if ( preg_match( '|[^a-z0-9_]|i', $prefix ) ) {
@@ -812,6 +1008,13 @@ if ( is_multisite() ) :
 			return $old_prefix;
 		}
 
+		/**
+		 * Sets the site whose table names the table properties hold.
+		 *
+		 * @param int $blog_id Site ID.
+		 * @param int $site_id Network ID. 0 keeps the current one.
+		 * @return int The previous site ID.
+		 */
 		public function set_blog_id( $blog_id, $site_id = 0 ) {
 			if ( ! empty( $site_id ) ) {
 				$this->siteid = $site_id;
@@ -828,7 +1031,14 @@ if ( is_multisite() ) :
 
 			return $old_blog_id;
 		}
-		/* WP 3.0 */
+		/**
+		 * Returns table names for a scope, with the prefix for a site when asked.
+		 *
+		 * @param string $scope   'all', 'blog', 'global', 'ms_global', 'old', 'site', or 'user'.
+		 * @param bool   $prefix  Whether to add the table prefix.
+		 * @param int    $blog_id Site ID for the prefix. 0 for the current site.
+		 * @return string[] Table names, keyed by name without prefix when prefixed.
+		 */
 		public function tables( $scope = 'all', $prefix = true, $blog_id = 0 ) {
 			$key = $scope . '_tables';
 			if ( ! isset( $this->$key ) ) {
