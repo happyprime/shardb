@@ -128,6 +128,28 @@ final class BehaviourTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * With no handle touched again, the first one opened is the least recently used and closes.
+	 *
+	 * Its name sits at index 0 of the list of open connections.
+	 */
+	public function test_connection_limit_closes_the_first_handle(): void {
+		$blogs = self::BLOG_PER_PARTITION;
+		$first = Env::DATASET . '_' . Env::partition( $blogs[0] ) . '_r';
+
+		for ( $i = 0; $i <= 10; $i++ ) {
+			$this->assertSame( Env::database( $blogs[ $i ] ), $this->location( $blogs[ $i ] ) );
+		}
+
+		$this->assertSame( 10, $this->open_handle_count() );
+		$this->assertArrayNotHasKey( $first, $this->db->dbhs );
+
+		$before = Monitor::status();
+		$this->assertSame( Env::database( $blogs[0] ), $this->location( $blogs[0] ), 'The closed handle reopens.' );
+		$this->assertSame( 1, Monitor::delta( $before )['Connections'] );
+		$this->assertSame( 10, $this->open_handle_count() );
+	}
+
+	/**
 	 * Returns how many distinct open mysqli handles the instance holds.
 	 *
 	 * Read and write names of one partition may share a handle. The server's process list is no

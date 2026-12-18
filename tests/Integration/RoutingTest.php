@@ -177,7 +177,7 @@ final class RoutingTest extends IntegrationTestCase {
 	 * A VIP blog's tables are read from the VIP database it is assigned to.
 	 */
 	public function test_vip_blog_reads_its_vip_database(): void {
-		add_vip_blog( (string) Provision::VIP_BLOG, 'vip1' );
+		add_vip_blog( Provision::VIP_BLOG, 'vip1' );
 		$this->fresh_db();
 
 		$this->assertSame( Env::PREFIX . 'vip1', $this->location( Provision::VIP_BLOG ) );
@@ -192,5 +192,16 @@ final class RoutingTest extends IntegrationTestCase {
 		$this->fresh_db();
 
 		$this->assertSame( Env::PREFIX . 'vip2', $this->db->get_var( 'SELECT note FROM ' . Provision::MAPPED_TABLE ) );
+	}
+
+	/**
+	 * A table mapped to a database no server is configured for stays in the global database.
+	 */
+	public function test_table_mapped_to_an_unknown_database_stays_global(): void {
+		add_db_table( 'wp_users', 'nowhere' );
+		$this->fresh_db();
+
+		$this->assertSame( 'admin', $this->db->get_var( 'SELECT user_login FROM wp_users WHERE ID = 1' ) );
+		$this->assertSame( array( 'global_r' ), array_keys( $this->db->dbhs ) );
 	}
 }

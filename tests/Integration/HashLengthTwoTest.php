@@ -59,10 +59,33 @@ final class HashLengthTwoTest extends IntegrationTestCase {
 	 * A VIP blog's tables reach its VIP database.
 	 */
 	public function test_vip_blog_reaches_its_database(): void {
-		add_vip_blog( (string) Provision::VIP_BLOG, 'vip1' );
+		add_vip_blog( Provision::VIP_BLOG, 'vip1' );
 		$this->fresh_db();
 
 		$this->assertSame( Env::PREFIX . 'vip1', $this->location( Provision::VIP_BLOG ) );
+	}
+
+	/**
+	 * With home and two VIP databases: each VIP site reads its own VIP database, site 1 reads
+	 * home, and other sites read their hash partition.
+	 */
+	public function test_home_and_two_vip_databases_together(): void {
+		$vip2 = Env::PREFIX . 'vip2';
+		Monitor::exec( "CREATE TABLE IF NOT EXISTS `$vip2`.wp_3_options (option_id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY, option_name varchar(191) NOT NULL DEFAULT '', option_value longtext NOT NULL, UNIQUE KEY option_name (option_name))" );
+		Monitor::exec( "INSERT IGNORE INTO `$vip2`.wp_3_options (option_name, option_value) VALUES ('shardb_location', '$vip2')" );
+
+		try {
+			add_vip_blog( Provision::VIP_BLOG, 'vip1' );
+			add_vip_blog( 3, 'vip2' );
+			$this->fresh_db();
+
+			$this->assertSame( Env::PREFIX . 'vip1', $this->location( Provision::VIP_BLOG ) );
+			$this->assertSame( $vip2, $this->location( 3 ) );
+			$this->assertSame( Env::PREFIX . 'home', $this->location( 1 ) );
+			$this->assertSame( Env::PREFIX . '8f', $this->location( 7 ) );
+		} finally {
+			Monitor::exec( "DROP TABLE IF EXISTS `$vip2`.wp_3_options" );
+		}
 	}
 
 	/**
