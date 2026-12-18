@@ -242,11 +242,17 @@ if ( is_multisite() ) :
 			$this->last_table = $table;
 			$partition        = 0;
 
-			if ( ( $ds_part = $this->get_ds_part_from_table( $table ) ) || ( $ds_part = $this->get_partition_from_table( $table ) ) ) {
-				extract( $ds_part, EXTR_OVERWRITE );
-				$dbhname = "{$dataset}_{$partition}";
+			$ds_part = $this->get_ds_part_from_table( $table );
+			if ( ! $ds_part ) {
+				$ds_part = $this->get_partition_from_table( $table );
+			}
+			if ( $ds_part ) {
+				$dataset   = $ds_part['dataset'];
+				$partition = $ds_part['partition'];
+				$dbhname   = "{$dataset}_{$partition}";
 			} else {
-				$dbhname = $dataset = 'global';
+				$dataset = 'global';
+				$dbhname = 'global';
 			}
 			// A query core runs inside wpdb::query() for the same dataset and partition uses the
 			// outer query's handle. Opening the write handle there would close the read handle
@@ -336,7 +342,7 @@ if ( is_multisite() ) :
 			// at the following index # we have no choice but to connect
 			$max_server_index = count( $servers ) - 1;
 
-			// Connect to a database server
+			$connected = null;
 			foreach ( $servers as $server_index => $server ) {
 				$this->timer_start();
 
@@ -367,8 +373,10 @@ if ( is_multisite() ) :
 				if ( $this->is_resource( $this->dbhs[ $dbhname ] ) ) {
 
 					$this->db_connections[]     = array( "{$server['user']}@{$server['host']}", number_format( ( $this->timer_stop() ), 7 ) );
-					$this->dbh2host[ $dbhname ] = $this->current_host = $server['host'];
+					$this->current_host         = $server['host'];
+					$this->dbh2host[ $dbhname ] = $server['host'];
 					$this->open_connections[]   = $dbhname;
+					$connected                  = $server;
 					break;
 
 				} else {
@@ -388,16 +396,16 @@ if ( is_multisite() ) :
 				}
 			} // end foreach ( $servers as $server )
 
-			if ( ! isset( $this->dbhs[ $dbhname ] ) || ! $this->is_resource( $this->dbhs[ $dbhname ] ) ) {
+			if ( null === $connected ) {
 				unset( $this->dbhs[ $dbhname ] );
 				return $this->connect_failed();
 			}
 
-			$this->set_up_connection( $this->dbhs[ $dbhname ], $server );
+			$this->set_up_connection( $this->dbhs[ $dbhname ], $connected );
 
 			$this->last_used_server = array(
-				'server' => $server['host'],
-				'db'     => $server['name'],
+				'server' => $connected['host'],
+				'db'     => $connected['name'],
 			);
 
 			$this->used_servers[ $dbhname ] = $this->last_used_server;
