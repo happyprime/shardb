@@ -7,8 +7,8 @@
  *
  *     require_once __DIR__ . '/db-settings.php';
  *
- * Define SAVEQUERIES and DATACENTER, if you set them, before that line. This
- * file defines both when they are missing, and a later define() warns.
+ * Define DATACENTER, if you set it, before that line. This file defines it
+ * when it is missing, and a later define() warns.
  *
  * While $shardb_hash_length is unset, db.php loads core's wpdb and these
  * settings do nothing.
@@ -95,10 +95,6 @@ add_slave( 1, 'replica.db.example.org', '', 'replica_user', 'replica_password' )
 if ( ! defined( 'DATACENTER' ) ) {
 	// Name of this web server's datacenter. Servers in the same datacenter are tried first.
 	define( 'DATACENTER', '' );
-}
-
-if ( ! defined( 'SAVEQUERIES' ) ) {
-	define( 'SAVEQUERIES', false );
 }
 
 /**

@@ -30,7 +30,7 @@ SharDB is based on [HyperDB](https://wordpress.org/plugins/hyperdb/) by Automatt
    ```
 
 2. Copy `db-settings.php` to the folder that holds `wp-config.php` and edit the settings block at the top.
-3. Load it from `wp-config.php` after the `DB_*` constants. Define `SAVEQUERIES` and `DATACENTER`, if you set them, before this line:
+3. Load it from `wp-config.php` after the `DB_*` constants. Define `DATACENTER`, if you set it, before this line:
 
    ```php
    require_once __DIR__ . '/db-settings.php';

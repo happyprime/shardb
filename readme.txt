@@ -37,7 +37,7 @@ Requires PHP 8.2 with mysqli, WordPress 6.9 multisite, and MySQL 8.4 or 9.x or M
 
 1. Create the databases: `{prefix}global`, one per hash value (`{prefix}0` to `{prefix}f` for a hash length of 1), `{prefix}home` if you enable it, and `{prefix}vip1` to `vipN`.
 2. Copy `db-settings.php` to the folder that holds `wp-config.php` and edit the settings block at the top.
-3. In `wp-config.php`, after the `DB_*` constants, add `require_once __DIR__ . '/db-settings.php';`. Define `SAVEQUERIES` and `DATACENTER`, if you set them, before this line.
+3. In `wp-config.php`, after the `DB_*` constants, add `require_once __DIR__ . '/db-settings.php';`. Define `DATACENTER`, if you set it, before this line.
 4. Put the plugin in `wp-content/plugins/shardb/` and network activate "SharDB site admin utilities".
 5. In Network Admin → Settings → SharDB Migration, run Migrate Global Tables, then Migrate Sites. Stop writes to the network while it runs. The tool copies tables and never drops the originals.
 6. Copy `db.php` to `wp-content/db.php`.
@@ -58,7 +58,7 @@ To back out, delete `wp-content/db.php`. WordPress then reads the original datab
 * A database that cannot be reached stops the request the way core does, instead of printing the error and continuing. Details go to the PHP error log.
 * A dropped connection is reopened and the query retried once.
 * Routing covers `information_schema` lookups and multi-table `DELETE`.
-* db-settings.php: replicas of VIP databases point at the VIP database; `$shardb_master_read` sets the primary's read priority as documented; settings stay global when WP-CLI loads wp-config.php; no warnings when optional settings are left out; `DATACENTER` and `SAVEQUERIES` are defined only when missing. Copy your settings into the new sample to get these fixes.
+* db-settings.php: replicas of VIP databases point at the VIP database; `$shardb_master_read` sets the primary's read priority as documented; settings stay global when WP-CLI loads wp-config.php; no warnings when optional settings are left out; `DATACENTER` is defined only when missing. Copy your settings into the new sample to get these fixes.
 * Admin plugin: migration links carry a nonce; output is escaped; the migration screen reports databases it cannot select and rows that fail to copy.
 
 = 2.8.1 =

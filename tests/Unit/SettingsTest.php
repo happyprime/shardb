@@ -323,4 +323,13 @@ PHP;
 
 		$this->assertSame( 'east', $result['datacenter'] );
 	}
+
+	/**
+	 * The sample leaves SAVEQUERIES to wp-config.php, so a later define() does not warn.
+	 */
+	public function test_savequeries_is_left_undefined(): void {
+		$result = $this->load( self::BEFORE, false, null, '', "define( 'SAVEQUERIES', true );" );
+
+		$this->assertSame( 'wpmu_global', $result['db_servers']['global'][0][0]['name'] );
+	}
 }
