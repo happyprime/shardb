@@ -48,13 +48,9 @@ jobs:
           MYSQL_ROOT_PASSWORD: root
           MARIADB_ROOT_PASSWORD: root
         # 3307, not 3306, so a host string that drops its port fails.
+        # No health check: its pings would land in the connection and statement counts the tests read.
         ports:
           - 3307:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h127.0.0.1 -uroot -proot --silent || mariadb-admin ping -h127.0.0.1 -uroot -proot --silent"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=30
     env:
       SHARDB_TEST_DB_HOST: 127.0.0.1:3307
       SHARDB_TEST_ROOT_PASSWORD: root
@@ -70,6 +66,16 @@ jobs:
           ini-values: error_reporting=-1, display_errors=stderr
           tools: composer
       - uses: ramsey/composer-install@v4
+      - name: Wait for the database
+        run: |
+          for _ in $(seq 1 60); do
+            if php -r 'mysqli_report( MYSQLI_REPORT_OFF ); exit( @mysqli_connect( "127.0.0.1", "root", "root", "", 3307 ) ? 0 : 1 );'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "The database did not accept a connection."
+          exit 1
       - name: Install WordPress ${{ matrix.wp }}
         env:
           WP_VERSION: ${{ matrix.wp }}
