@@ -15,7 +15,7 @@ SharDB is based on [HyperDB](https://wordpress.org/plugins/hyperdb/) by Automatt
 
 - PHP 8.2 or newer with mysqli.
 - WordPress 6.9 or newer, as a multisite network.
-- MySQL 8.4 or 9.x, or MariaDB 11.4 or newer.
+- MySQL or MariaDB. The test suite runs against MySQL 8.4 and 9.7 and MariaDB 11.8 and 13.1.
 - Every database must exist before `db.php` is installed. The sample settings put them all on `DB_HOST` with `DB_USER` and `DB_PASSWORD`.
 
 ## Install
@@ -37,7 +37,7 @@ SharDB is based on [HyperDB](https://wordpress.org/plugins/hyperdb/) by Automatt
    ```
 
 4. Put this folder in `wp-content/plugins/shardb/` and network activate "SharDB site admin utilities".
-5. Go to Network Admin → Settings → SharDB Migration. Run **Migrate Global Tables**, then **Migrate Sites**. The tool stops after site 1 so you can review which tables it copied.
+5. Go to Network Admin → Settings → SharDB Migration. Run **Migrate Global Tables**, then **Migrate Sites**. With `$enable_home_db` on, the tool stops after site 1 so you can review which tables it copied.
 6. Copy `db.php` to `wp-content/db.php`. The migration screen goes away and the network Sites screen gains a "Dataset / Partition" column.
 
 The migration tool copies; it never drops the source tables. Stop writes to the network while it runs: rows written after a table is copied stay behind in the old database. It reads each table into memory in one query, so a very large table needs a matching `memory_limit` or a copy made by other means.
@@ -62,7 +62,7 @@ All settings live in `db-settings.php`.
 | `$shardb_local_db` | All servers are on the local network: shortens the TCP probe before a replica connection from 0.2 to 0.05 seconds. |
 | `DATACENTER` | Servers whose datacenter matches are tried first. |
 
-For a layout the sample cannot express, call `add_db_server()` directly; the file shows the arguments. A server entry may also carry `charset` and `collate` keys, which override `DB_CHARSET` and `DB_COLLATE` for that server.
+For a layout the sample cannot express, call `add_db_server()` directly; the file shows the arguments. To give one server its own charset or collation, add `charset` and `collate` keys to its entry in `$db_servers` after `add_db_server()`. They override `DB_CHARSET` and `DB_COLLATE` for that server.
 
 After a write to a database, later reads in the same request go to its primary, so a lagging replica cannot hide the write. Call `$wpdb->send_reads_to_masters()` to send every read to the primaries.
 
@@ -80,7 +80,8 @@ SharDB routes on table names. Anything a table name cannot decide, it cannot dec
 
 - PHP 8.2 and WordPress 6.9 are the minimums.
 - With `DB_CHARSET` set to `utf8`, connections use `utf8mb4`, as core does. Tables created from then on are `utf8mb4`. Existing tables keep their character set.
-- A database that cannot be reached stops the request the way core does, through `dead_db()` and `wp-content/db-error.php`. Details go to the PHP error log, not the page.
+- A database that cannot be reached stops the request the way core does, through `dead_db()` and `wp-content/db-error.php`. Details go to the PHP error log, not the page. This applies in WP-CLI too: a command that hits an unreachable database exits with an error instead of carrying on.
+- VIP sites move. 2.x sent every site placed with `add_vip_blog()` to partition `$shardb_num_db`: the home database with `$enable_home_db` on, else `vip1`. 3.0.0 sends each to the database `add_vip_blog()` names. Before upgrading, check which database holds each VIP site's tables, and move them if they are not in the one named.
 - Your edited `db-settings.php` keeps working. Copy your settings into the new sample to get its fixes: replicas of VIP databases point at the VIP database, `$shardb_master_read` sets the primary's read priority, and settings stay global when WP-CLI loads `wp-config.php`. If you set `$shardb_master_read` with replicas, reads move to the replicas, as the setting always meant.
 
 ## Development

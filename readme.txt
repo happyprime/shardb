@@ -33,7 +33,7 @@ Development and tests: see `CONTRIBUTING.md` in the [source repository](https://
 
 == Installation ==
 
-Requires PHP 8.2 with mysqli, WordPress 6.9 multisite, and MySQL 8.4 or 9.x or MariaDB 11.4 or newer.
+Requires PHP 8.2 with mysqli and WordPress 6.9 multisite. Tested with MySQL 8.4 and 9.7 and MariaDB 11.8 and 13.1.
 
 1. Create the databases: `{prefix}global`, one per hash value (`{prefix}0` to `{prefix}f` for a hash length of 1), `{prefix}home` if you enable it, and `{prefix}vip1` to `vipN`.
 2. Copy `db-settings.php` to the folder that holds `wp-config.php` and edit the settings block at the top.
@@ -55,7 +55,10 @@ To back out, delete `wp-content/db.php`. WordPress then reads the original datab
 * Upgrade note: with `DB_CHARSET` set to `utf8`, connections use `utf8mb4`, as core does. Tables created from then on are `utf8mb4`; existing tables keep their character set.
 * Connections are reused for the request. No extra statements are sent per query.
 * SQL mode is normalized on each connection, as core does.
-* A database that cannot be reached stops the request the way core does, instead of printing the error and continuing. Details go to the PHP error log.
+* A database that cannot be reached stops the request the way core does, instead of printing the error and continuing, in WP-CLI too. Details go to the PHP error log.
+* Upgrade note: a site placed with `add_vip_blog()` goes to the database it names. 2.x sent every such site to partition `$shardb_num_db`: the home database, or `vip1` without one. Check where each VIP site's tables are before upgrading.
+* `get_charset_collate()` returns the final charset and collation before the first query.
+* Escaping no longer routes the escaped text as a query, and works before the first query.
 * A dropped connection is reopened and the query retried once.
 * Routing covers `information_schema` lookups and multi-table `DELETE`.
 * `SHOW` and `DESCRIBE` count as reads, so core's column charset check no longer sends a site's later reads to the primary.
@@ -101,4 +104,4 @@ To back out, delete `wp-content/db.php`. WordPress then reads the original datab
 == Upgrade Notice ==
 
 = 3.0.0 =
-Requires PHP 8.2 and WordPress 6.9. Connections use utf8mb4 when DB_CHARSET is utf8, so new tables are created as utf8mb4.
+Requires PHP 8.2 and WordPress 6.9. New tables are utf8mb4 when DB_CHARSET is utf8. VIP sites go to the database add_vip_blog() names: check where their tables are first. A failed connection ends WP-CLI commands.
