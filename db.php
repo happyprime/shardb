@@ -21,8 +21,6 @@ class SharDB extends wpdb {
 
 	var $dbh;
 	var $dbhs;
-	var $single_db = false;
-	var $db_server = array();
 	var $db_servers = array();
 	var $db_tables = array();
 
@@ -53,18 +51,12 @@ class SharDB extends wpdb {
 
 		$this->save_queries = (bool) constant( 'SAVEQUERIES' );
 
-		if ( !$this->single_db ) {
-			if ( empty( $this->db_servers ) && isset( $GLOBALS['db_servers'] ) && is_array( $GLOBALS['db_servers'] ) )
-				$this->db_servers =& $GLOBALS['db_servers'];
-			if ( empty( $this->db_tables ) && isset( $GLOBALS['db_tables'] ) && is_array( $GLOBALS['db_tables'] ) )
-				$this->db_tables =& $GLOBALS['db_tables'];
-		}
-		if ( empty( $this->db_servers ) ) {
-			if ( empty( $this->db_server ) )
-				$this->bail( 'No database servers have been set up.' );
-			else
-				$this->single_db = true;
-		}
+		if ( empty( $this->db_servers ) && isset( $GLOBALS['db_servers'] ) && is_array( $GLOBALS['db_servers'] ) )
+			$this->db_servers =& $GLOBALS['db_servers'];
+		if ( empty( $this->db_tables ) && isset( $GLOBALS['db_tables'] ) && is_array( $GLOBALS['db_tables'] ) )
+			$this->db_tables =& $GLOBALS['db_tables'];
+		if ( empty( $this->db_servers ) )
+			$this->bail( 'No database servers have been set up.' );
 		$this->user_tables = $this->global_tables;
 		$this->global_tables = array_merge( $this->user_tables, $this->ms_global_tables );
 		$this->blog_tables = $this->tables;
@@ -74,22 +66,6 @@ class SharDB extends wpdb {
 		$this->dbpassword = $dbpassword;
 		$this->dbname = $dbname;
 		$this->dbhost = $dbhost;
-
-		/* Use ext/mysqli if it exists and:
-		 *  - WP_USE_EXT_MYSQL is defined as false, or
-		 *  - We are a development version of WordPress, or
-		 *  - We are running PHP 5.5 or greater, or
-		 *  - ext/mysql is not loaded.
-		 */
-		if ( function_exists( 'mysqli_connect' ) ) {
-			if ( defined( 'WP_USE_EXT_MYSQL' ) ) {
-				$this->use_mysqli = ! WP_USE_EXT_MYSQL;
-			} elseif ( version_compare( phpversion(), '5.5', '>=' ) ) {
-				$this->use_mysqli = true;
-			} elseif ( false !== strpos( $GLOBALS['wp_version'], '-' ) ) {
-				$this->use_mysqli = true;
-			}
-		}
 
 		if ( null === $this->open_connections )
 			$this->open_connections = array();
@@ -199,225 +175,196 @@ class SharDB extends wpdb {
 
 		global $vip_db, $shardb_local_db, $enable_home_db;
 
-		$host = isset( $this->db_server['host'] ) ? $this->db_server['host'] : $this->dbhost;
-		if ( $this->persistent ) {
-
-			$connect_function = $this->use_mysqli ? 'mysqli_connect' : 'mysql_pconnect';
-			$host = 'p:' . $host;
-
-		} else {
-
-			$connect_function = $this->use_mysqli ? 'mysqli_connect' : 'mysql_connect';
-			
+		if( $this->never_connected ) {
+			$this->never_connected = false;
+			if( $enable_home_db && defined( 'MULTISITE' ) ) {
+				foreach( $this->tables( 'site', true, 1 ) as $t )
+					add_db_table( $t, 'home' );
+			}
+			if ( empty( $this->db_tables ) && isset( $GLOBALS['db_tables'] ) && is_array( $GLOBALS['db_tables'] ) )
+				$this->db_tables =& $GLOBALS['db_tables'];
+		}
+		// Core calls db_connect( $allow_bail ) and expects a bool. Treat that as a request
+		// for any working connection, and open the global read connection if there is none.
+		if ( ! is_string( $query ) || '' === $query ) {
+			$dbh = $this->is_resource( $this->dbh ) ? $this->dbh : $this->db_connect( 'SELECT 1' );
+			if ( ! $this->is_resource( $dbh ) ) {
+				return false;
+			}
+			$this->dbh   = $dbh;
+			$this->ready = true;
+			return true;
 		}
 
-		if ( $this->single_db ) {
-			if ( $this->is_resource( $this->dbh ) )
-				return $this->dbh;
-			$this->dbh = $connect_function( $host, $this->db_server['user'], $this->db_server['password'], true );
-			if ( ! $this->is_resource( $this->dbh ) )
-				$this->bail("We were unable to connect to the database at {$this->db_server['host']}.");
-			if ( ! $this->select( $this->db_server['name'], $this->dbh ) )
-				$this->bail("We were unable to select the database.");
-			if ( !empty( $this->charset ) ) {
-				$collation_query = "SET NAMES '$this->charset'";
-				if ( !empty( $this->collate ) )
-					$collation_query .= " COLLATE '$this->collate'";
-				mysql_query($collation_query, $this->dbh);
-			}
+		// These read the session state of the connection the previous query used.
+		if ( $this->is_resource( $this->dbh )
+			&& preg_match( '/^\s*SELECT\s+(?:FOUND_ROWS|LAST_INSERT_ID|ROW_COUNT)\s*\(\s*\)/i', $this->strip_leading_comments( $query ) ) ) {
 			return $this->dbh;
+		}
+
+		$write = $this->is_write_query( $query );
+		$table = $this->get_table_from_query( $query );
+		$this->last_table = $table;
+		$partition = 0;
+
+		 if( ( $ds_part = $this->get_ds_part_from_table( $table ) ) || ( $ds_part = $this->get_partition_from_table( $table ) ) ) {
+			extract( $ds_part, EXTR_OVERWRITE );
+			$dbhname = "{$dataset}_{$partition}";
 		} else {
-			if( $this->never_connected ) {
-				$this->never_connected = false;
-				if( $enable_home_db && defined( 'MULTISITE' ) ) {
-					foreach( $this->tables( 'site', true, 1 ) as $t )
-						add_db_table( $t, 'home' );
-				}
-				if ( empty( $this->db_tables ) && isset( $GLOBALS['db_tables'] ) && is_array( $GLOBALS['db_tables'] ) )
-					$this->db_tables =& $GLOBALS['db_tables'];
+			$dbhname = $dataset = 'global';
+		}
+		if ( $this->srtm || $write || array_key_exists("{$dbhname}_w", $this->written_servers) ) {
+			$read_dbh = $dbhname . '_r';
+			$dbhname .= '_w';
+			$operation = 'write';
+		} else {
+			$dbhname .= '_r';
+			$operation = 'read';
+		}
+
+		if ( isset( $this->dbhs[$dbhname] ) && $this->is_resource( $this->dbhs[$dbhname] ) ) { // We're already connected!
+			// Keep this connection at the top of the stack to prevent disconnecting frequently-used connections
+			$k = array_search( $dbhname, $this->open_connections, true );
+			if ( false !== $k ) {
+				unset($this->open_connections[$k]);
+				$this->open_connections[] = $dbhname;
 			}
-			// Core calls db_connect( $allow_bail ) and expects a bool. Treat that as a request
-			// for any working connection, and open the global read connection if there is none.
-			if ( ! is_string( $query ) || '' === $query ) {
-				$dbh = $this->is_resource( $this->dbh ) ? $this->dbh : $this->db_connect( 'SELECT 1' );
-				if ( ! $this->is_resource( $dbh ) ) {
-					return false;
-				}
-				$this->dbh   = $dbh;
-				$this->ready = true;
-				return true;
+			
+			if ( isset( $this->used_servers[ $dbhname ] ) ) {
+				$this->last_used_server = $this->used_servers[ $dbhname ];
+			}
+			if ( isset( $this->dbh2host[ $dbhname ] ) ) {
+				$this->current_host = $this->dbh2host[ $dbhname ];
+			}
+			return $this->dbhs[$dbhname];
+		}
+
+		if ( isset( $this->dbhs[ $dbhname ] ) ) {
+			$this->disconnect( $dbhname );
+		}
+
+		if ( $write && defined( "MASTER_DB_DEAD" ) )
+			$this->bail("We're updating the database, please try back in 5 minutes. If you are posting to your site please hit the refresh button on your browser in a few minutes to post the data again. It will be posted as soon as the database is back online again.");
+
+		// Group eligible servers by R (plus 10,000 if remote). Keys are doubled so a local
+		// host can sort just ahead of its server with an integer key.
+		$datacenter    = defined( 'DATACENTER' ) ? DATACENTER : '';
+		$server_groups = array();
+		foreach ( $this->db_servers[$dataset][$partition] as $server ) {
+			// $o = $server['read'] or $server['write']. If false, don't use this server.
+			$o = (int) $server[ $operation ];
+			if ( ! $o ) {
+				continue;
 			}
 
-			// These read the session state of the connection the previous query used.
-			if ( $this->is_resource( $this->dbh )
-				&& preg_match( '/^\s*SELECT\s+(?:FOUND_ROWS|LAST_INSERT_ID|ROW_COUNT)\s*\(\s*\)/i', $this->strip_leading_comments( $query ) ) ) {
-				return $this->dbh;
+			if ( $server['dc'] != $datacenter ) {
+				$o += 10000;
 			}
 
-			$write = $this->is_write_query( $query );
-			$table = $this->get_table_from_query( $query );
-			$this->last_table = $table;
-			$partition = 0;
+			// Try the local hostname first when connecting within the DC. add_db_server()
+			// copies host into an empty lhost, so skip it when it is the same host.
+			if ( $server['dc'] == $datacenter && ! empty( $server['lhost'] ) && $server['lhost'] !== $server['host'] ) {
+				$lserver = $server;
+				$lserver['host'] = $lserver['lhost'];
+				$server_groups[ $o * 2 - 1 ][] = $lserver;
+			}
 
-			 if( ( $ds_part = $this->get_ds_part_from_table( $table ) ) || ( $ds_part = $this->get_partition_from_table( $table ) ) ) {
-				extract( $ds_part, EXTR_OVERWRITE );
-				$dbhname = "{$dataset}_{$partition}";
+			$server_groups[ $o * 2 ][] = $server;
+		}
+
+		// Randomize each group and add its members to
+		$servers = array();
+		ksort($server_groups);
+		foreach ( $server_groups as $group ) {
+			if ( count($group) > 1 )
+				shuffle($group);
+			$servers = array_merge($servers, $group);
+		}
+
+		// at the following index # we have no choice but to connect
+		$max_server_index = count($servers) - 1;
+
+		// Connect to a database server
+		foreach ( $servers as $server_index => $server ) {
+			$this->timer_start();
+
+			// Probe a TCP host before connecting only when another server could take the
+			// read instead. A socket or localhost connection has no TCP port to probe.
+			$host_data = $this->parse_db_host( $server['host'] );
+			$probe     = ! $write && $server_index < $max_server_index && $host_data
+				&& null === $host_data[2] && 'localhost' !== strtolower( $host_data[0] );
+
+			if ( $probe ) {
+				$host = $host_data[3] ? '[' . $host_data[0] . ']' : $host_data[0];
+				$port = $host_data[1] ? $host_data[1] : 3306;
+
+				// reduce the timeout if the host is on the lan
+				$mctime = 0.2; // Default
+				if ( $shardb_local_db || strtolower(substr($host, -3)) == 'lan' )
+					$mctime = 0.05;
+			}
+
+			// connect if necessary or possible
+			if ( ! $probe || $this->check_tcp_responsiveness( $host, $port, $mctime ) ) {
+				$this->dbhs[$dbhname] = $this->connect_server( $server );
 			} else {
-				$dbhname = $dataset = 'global';
+				$this->dbhs[$dbhname] = false;
 			}
-			if ( $this->srtm || $write || array_key_exists("{$dbhname}_w", $this->written_servers) ) {
-				$read_dbh = $dbhname . '_r';
-				$dbhname .= '_w';
-				$operation = 'write';
+
+			if ( $this->is_resource( $this->dbhs[$dbhname] ) ) {
+
+				$this->db_connections[] = array( "{$server['user']}@{$server['host']}", number_format( ( $this->timer_stop() ), 7) );
+				$this->dbh2host[$dbhname] = $this->current_host = $server['host'];
+				$this->open_connections[] = $dbhname;
+				break;
+
 			} else {
-				$dbhname .= '_r';
-				$operation = 'read';
+
+				error_log(
+					sprintf(
+						'SharDB could not connect to %s (database %s) for %s, table %s: %d %s',
+						$server['host'],
+						$server['name'],
+						$dbhname,
+						'' === $table ? '(none)' : $table,
+						$this->connect_error[0],
+						$this->connect_error[1]
+					)
+				);
+
+			}
+		} // end foreach ( $servers as $server )
+
+		if ( ! $this->is_resource( $this->dbhs[$dbhname] ) ) {
+			unset( $this->dbhs[ $dbhname ] );
+			return $this->connect_failed();
+		}
+
+		$this->set_up_connection( $this->dbhs[$dbhname], $server );
+
+		$this->last_used_server = array( "server" => $server['host'], "db" => $server['name'] );
+
+		$this->used_servers[$dbhname] = $this->last_used_server;
+
+		// Close current and prevent future read-only connections to the written cluster
+		if ( $write ) {
+
+			if ( isset( $this->dbhs[ $read_dbh ] ) && $this->dbhs[ $read_dbh ] !== $this->dbhs[ $dbhname ] ) {
+				$this->disconnect( $read_dbh );
 			}
 
-			if ( isset( $this->dbhs[$dbhname] ) && $this->is_resource( $this->dbhs[$dbhname] ) ) { // We're already connected!
-				// Keep this connection at the top of the stack to prevent disconnecting frequently-used connections
-				$k = array_search( $dbhname, $this->open_connections, true );
-				if ( false !== $k ) {
-					unset($this->open_connections[$k]);
-					$this->open_connections[] = $dbhname;
-				}
-				
-				if ( isset( $this->used_servers[ $dbhname ] ) ) {
-					$this->last_used_server = $this->used_servers[ $dbhname ];
-				}
-				if ( isset( $this->dbh2host[ $dbhname ] ) ) {
-					$this->current_host = $this->dbh2host[ $dbhname ];
-				}
-				return $this->dbhs[$dbhname];
+			$this->dbhs[ $read_dbh ] = $this->dbhs[ $dbhname ];
+
+			$this->written_servers[$dbhname] = true;
+		}
+
+		// Close the least recently used connections, never the one this query uses.
+		foreach ( $this->open_connections as $name ) {
+			if ( count( $this->open_connections ) <= $this->max_connections ) {
+				break;
 			}
-
-			if ( isset( $this->dbhs[ $dbhname ] ) ) {
-				$this->disconnect( $dbhname );
-			}
-
-			if ( $write && defined( "MASTER_DB_DEAD" ) )
-				$this->bail("We're updating the database, please try back in 5 minutes. If you are posting to your site please hit the refresh button on your browser in a few minutes to post the data again. It will be posted as soon as the database is back online again.");
-
-			// Group eligible servers by R (plus 10,000 if remote). Keys are doubled so a local
-			// host can sort just ahead of its server with an integer key.
-			$datacenter    = defined( 'DATACENTER' ) ? DATACENTER : '';
-			$server_groups = array();
-			foreach ( $this->db_servers[$dataset][$partition] as $server ) {
-				// $o = $server['read'] or $server['write']. If false, don't use this server.
-				$o = (int) $server[ $operation ];
-				if ( ! $o ) {
-					continue;
-				}
-
-				if ( $server['dc'] != $datacenter ) {
-					$o += 10000;
-				}
-
-				// Try the local hostname first when connecting within the DC. add_db_server()
-				// copies host into an empty lhost, so skip it when it is the same host.
-				if ( $server['dc'] == $datacenter && ! empty( $server['lhost'] ) && $server['lhost'] !== $server['host'] ) {
-					$lserver = $server;
-					$lserver['host'] = $lserver['lhost'];
-					$server_groups[ $o * 2 - 1 ][] = $lserver;
-				}
-
-				$server_groups[ $o * 2 ][] = $server;
-			}
-
-			// Randomize each group and add its members to
-			$servers = array();
-			ksort($server_groups);
-			foreach ( $server_groups as $group ) {
-				if ( count($group) > 1 )
-					shuffle($group);
-				$servers = array_merge($servers, $group);
-			}
-
-			// at the following index # we have no choice but to connect
-			$max_server_index = count($servers) - 1;
-
-			// Connect to a database server
-			foreach ( $servers as $server_index => $server ) {
-				$this->timer_start();
-
-				// Probe a TCP host before connecting only when another server could take the
-				// read instead. A socket or localhost connection has no TCP port to probe.
-				$host_data = $this->parse_db_host( $server['host'] );
-				$probe     = ! $write && $server_index < $max_server_index && $host_data
-					&& null === $host_data[2] && 'localhost' !== strtolower( $host_data[0] );
-
-				if ( $probe ) {
-					$host = $host_data[3] ? '[' . $host_data[0] . ']' : $host_data[0];
-					$port = $host_data[1] ? $host_data[1] : 3306;
-
-					// reduce the timeout if the host is on the lan
-					$mctime = 0.2; // Default
-					if ( $shardb_local_db || strtolower(substr($host, -3)) == 'lan' )
-						$mctime = 0.05;
-				}
-
-				// connect if necessary or possible
-				if ( ! $probe || $this->check_tcp_responsiveness( $host, $port, $mctime ) ) {
-					$this->dbhs[$dbhname] = $this->connect_server( $server );
-				} else {
-					$this->dbhs[$dbhname] = false;
-				}
-
-				if ( $this->is_resource( $this->dbhs[$dbhname] ) ) {
-
-					$this->db_connections[] = array( "{$server['user']}@{$server['host']}", number_format( ( $this->timer_stop() ), 7) );
-					$this->dbh2host[$dbhname] = $this->current_host = $server['host'];
-					$this->open_connections[] = $dbhname;
-					break;
-
-				} else {
-
-					error_log(
-						sprintf(
-							'SharDB could not connect to %s (database %s) for %s, table %s: %d %s',
-							$server['host'],
-							$server['name'],
-							$dbhname,
-							'' === $table ? '(none)' : $table,
-							$this->connect_error[0],
-							$this->connect_error[1]
-						)
-					);
-
-				}
-			} // end foreach ( $servers as $server )
-
-			if ( ! $this->is_resource( $this->dbhs[$dbhname] ) ) {
-				unset( $this->dbhs[ $dbhname ] );
-				return $this->connect_failed();
-			}
-
-			$this->set_up_connection( $this->dbhs[$dbhname], $server );
-
-			$this->last_used_server = array( "server" => $server['host'], "db" => $server['name'] );
-
-			$this->used_servers[$dbhname] = $this->last_used_server;
-
-			// Close current and prevent future read-only connections to the written cluster
-			if ( $write ) {
-
-				if ( isset( $this->dbhs[ $read_dbh ] ) && $this->dbhs[ $read_dbh ] !== $this->dbhs[ $dbhname ] ) {
-					$this->disconnect( $read_dbh );
-				}
-
-				$this->dbhs[ $read_dbh ] = $this->dbhs[ $dbhname ];
-
-				$this->written_servers[$dbhname] = true;
-			}
-
-			// Close the least recently used connections, never the one this query uses.
-			foreach ( $this->open_connections as $name ) {
-				if ( count( $this->open_connections ) <= $this->max_connections ) {
-					break;
-				}
-				if ( ! isset( $this->dbhs[ $name ] ) || $this->dbhs[ $name ] !== $this->dbhs[ $dbhname ] ) {
-					$this->disconnect( $name );
-				}
+			if ( ! isset( $this->dbhs[ $name ] ) || $this->dbhs[ $name ] !== $this->dbhs[ $dbhname ] ) {
+				$this->disconnect( $name );
 			}
 		}
 		return $this->dbhs[$dbhname];
@@ -741,37 +688,15 @@ class SharDB extends wpdb {
 	 * @return (bool) true when $host:$post responds within $float_timeout seconds, else (bool) false
 	 */
 	function check_tcp_responsiveness($host, $port, $float_timeout) {
-		if ( 1 == 2 && function_exists('apc_store') ) {
-			$use_apc = true;
-			$apc_key = "{$host}{$port}";
-			$apc_ttl = 10;
-		} else {
-			$use_apc = false;
-		}
-		if ( $use_apc ) {
-			$cached_value=apc_fetch($apc_key);
-			switch ( $cached_value ) {
-				case 'up':
-					$this->tcp_responsive = 'true';
-					return true;
-				case 'down':
-					$this->tcp_responsive = 'false';
-					return false;
-			}
-		}
 		// A refused probe is an expected outcome, not an error to report.
 		$socket = @fsockopen( $host, $port, $errno, $errstr, $float_timeout );
-	        if ( $socket === false ) {
-			if ( $use_apc )
-				apc_store($apc_key, 'down', $apc_ttl);
+		if ( $socket === false ) {
 			$this->tcp_responsive = "false [ > $float_timeout] ($errno) '$errstr'";
-	                return false;
+			return false;
 		}
-		fclose($socket);
-		if ( $use_apc )
-			apc_store($apc_key, 'up', $apc_ttl);
+		fclose( $socket );
 		$this->tcp_responsive = 'true';
-	        return true;
+		return true;
 	}
 
 	function set_prefix( $prefix, $set_table_names = true ) {
