@@ -36,7 +36,6 @@ class SharDB extends wpdb {
 	var $last_used_server;
 	var $used_servers = array();
 	var $written_servers = array();
-	var $last_found_rows_result = null;
 	protected $query_depth = 0;
 	protected $charset_ready = false;
 	protected $connect_error = array( 0, '' );
@@ -97,54 +96,40 @@ class SharDB extends wpdb {
 	}
 
 	/**
-	 * Find the first table name referenced in a query
-	 * @param string query
-	 * @return string table
+	 * Finds the table a query is routed on.
+	 *
+	 * Core's parser handles most statements. SharDB adds leading comments, common table
+	 * expressions, and information_schema lookups, which name the table in a literal.
+	 *
+	 * @param string $query The query.
+	 * @return string A table name without quotes, or '' when the query names none.
 	 */
-	function get_table_from_query ( $q ) {
-		// Remove characters that can legally trail the table name
-		$q = rtrim($q, ';/-#');
-		// allow (select...) union [...] style queries. Use the first queries table name.
-		$q = ltrim($q, "\t ("); 
+	public function get_table_from_query( $query ) {
+		$query = $this->strip_leading_comments( (string) $query );
 
-		// Quickly match most common queries
-		if ( preg_match('/^\s*(?:'
-				. 'SELECT.*?\s+FROM'
-				. '|INSERT(?:\s+IGNORE)?(?:\s+INTO)?'
-				. '|REPLACE(?:\s+INTO)?'
-				. '|UPDATE(?:\s+IGNORE)?'
-				. '|DELETE(?:\s+IGNORE)?(?:\s+FROM)?'
-				. ')\s+`?(\w+)`?/is', $q, $maybe) )
-			return $maybe[1];
+		if ( preg_match( '/\bFROM\s+`?information_schema`?\s*\.\s*`?(?:tables|columns|statistics)\b/i', $query )
+			&& preg_match( '/\btable_name`?\s*(?:=|LIKE)\s*([\'"])(.+?)\1/i', $query, $maybe ) ) {
+			return rtrim( str_replace( '\\_', '_', $maybe[2] ), '%' );
+		}
 
-		// Refer to the previous query
-		if ( preg_match('/^\s*SELECT.*?\s+FOUND_ROWS\(\)/is', $q) )
-			return $this->last_table;
+		if ( preg_match( '/^\s*WITH\s/i', $query ) ) {
+			$query = preg_match( '/\bFROM\s+([0-9a-zA-Z$_.`-]+)/i', $query, $maybe ) ? $maybe[1] : '';
+			return str_replace( '`', '', $query );
+		}
 
-		// Big pattern for the rest of the table-related queries in MySQL 5.0
-		if ( preg_match('/^\s*(?:'
-				. '(?:EXPLAIN\s+(?:EXTENDED\s+)?)?SELECT.*?\s+FROM'
-				. '|INSERT(?:\s+LOW_PRIORITY|\s+DELAYED|\s+HIGH_PRIORITY)?(?:\s+IGNORE)?(?:\s+INTO)?'
-				. '|REPLACE(?:\s+LOW_PRIORITY|\s+DELAYED)?(?:\s+INTO)?'
-				. '|UPDATE(?:\s+LOW_PRIORITY)?(?:\s+IGNORE)?'
-				. '|DELETE(?:\s+LOW_PRIORITY|\s+QUICK|\s+IGNORE)*(?:\s+FROM)?'
-				. '|DESCRIBE|DESC|EXPLAIN|HANDLER'
-				. '|(?:LOCK|UNLOCK)\s+TABLE(?:S)?'
-				. '|(?:RENAME|OPTIMIZE|BACKUP|RESTORE|CHECK|CHECKSUM|ANALYZE|OPTIMIZE|REPAIR).*\s+TABLE'
-				. '|TRUNCATE(?:\s+TABLE)?'
-				. '|CREATE(?:\s+TEMPORARY)?\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?'
-				. '|ALTER(?:\s+IGNORE)?\s+TABLE'
-				. '|DROP\s+TABLE(?:\s+IF\s+EXISTS)?'
-				. '|CREATE(?:\s+\w+)?\s+INDEX.*\s+ON'
-				. '|DROP\s+INDEX.*\s+ON'
-				. '|LOAD\s+DATA.*INFILE.*INTO\s+TABLE'
-				. '|(?:GRANT|REVOKE).*ON\s+TABLE'
-				. '|SHOW\s+(?:.*FROM|.*TABLE|.*TABLES\sLIKE)'
-				. ')\s+[`\']?(\S+)[`\']?/is', $q, $maybe) )
-			return str_replace('\\', '', $maybe[1]);
+		$table = parent::get_table_from_query( $query );
 
-		// All unmatched queries automatically fall to the global master
-		return '';
+		return is_string( $table ) ? str_replace( array( '`', '"', "'" ), '', $table ) : '';
+	}
+
+	/**
+	 * Removes comments and white space from the start of a query.
+	 *
+	 * @param string $query The query.
+	 * @return string
+	 */
+	protected function strip_leading_comments( $query ) {
+		return (string) preg_replace( '/^(?:\s+|\/\*.*?\*\/|(?:--(?=\s)|#)[^\n]*)*/s', '', $query );
 	}
 
 	/**
@@ -154,8 +139,8 @@ class SharDB extends wpdb {
 	 */
 	function is_write_query( $q ) {
 		// Quick and dirty: only send SELECT statements to slaves
-		$q = ltrim($q, "\t (");
-		$word = strtoupper( substr( trim( $q ), 0, 6 ) );
+		$q = ltrim( $this->strip_leading_comments( (string) $q ), "\r\n\t (" );
+		$word = strtoupper( substr( $q, 0, 6 ) );
 		return 'SELECT' != $word;
 	}
 
@@ -259,6 +244,12 @@ class SharDB extends wpdb {
 				$this->dbh   = $dbh;
 				$this->ready = true;
 				return true;
+			}
+
+			// These read the session state of the connection the previous query used.
+			if ( $this->is_resource( $this->dbh )
+				&& preg_match( '/^\s*SELECT\s+(?:FOUND_ROWS|LAST_INSERT_ID|ROW_COUNT)\s*\(\s*\)/i', $this->strip_leading_comments( $query ) ) ) {
+				return $this->dbh;
 			}
 
 			$write = $this->is_write_query( $query );
@@ -671,11 +662,6 @@ class SharDB extends wpdb {
 	 */
 	function query($query) {
 
-		if ( preg_match( '/^\s*SELECT\s+FOUND_ROWS(\s*)/i', $query ) ) {
-			$this->last_result = $this->last_found_rows_result;
-			return 1;
-		}
-
 		// Core runs queries of its own inside wpdb::query(), such as SHOW FULL COLUMNS or
 		// SELECT CONVERT() to check a value's charset. Those may route to another handle,
 		// so the outer query must get its own handle back before it runs.
@@ -696,17 +682,6 @@ class SharDB extends wpdb {
 			$result = parent::query( $query );
 		} finally {
 			--$this->query_depth;
-		}
-
-		if ( preg_match('/^\s*SELECT\s+SQL_CALC_FOUND_ROWS\s/i', $query) ) {
-
-			$_last_result = $this->last_result;
-			parent::query( 'SELECT FOUND_ROWS()' );
-			$this->last_found_rows_result = $this->last_result;
-			++$this->num_queries;
-
-			$this->last_result = $_last_result;
-
 		}
 
 		if ( $nested ) {
