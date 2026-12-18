@@ -249,8 +249,17 @@ class SharDB extends wpdb {
 				if ( empty( $this->db_tables ) && isset( $GLOBALS['db_tables'] ) && is_array( $GLOBALS['db_tables'] ) )
 					$this->db_tables =& $GLOBALS['db_tables'];
 			}
-			if ( empty( $query ) )
-				return false;
+			// Core calls db_connect( $allow_bail ) and expects a bool. Treat that as a request
+			// for any working connection, and open the global read connection if there is none.
+			if ( ! is_string( $query ) || '' === $query ) {
+				$dbh = $this->is_resource( $this->dbh ) ? $this->dbh : $this->db_connect( 'SELECT 1' );
+				if ( ! $this->is_resource( $dbh ) ) {
+					return false;
+				}
+				$this->dbh   = $dbh;
+				$this->ready = true;
+				return true;
+			}
 
 			$write = $this->is_write_query( $query );
 			$table = $this->get_table_from_query( $query );
@@ -286,6 +295,10 @@ class SharDB extends wpdb {
 					$this->current_host = $this->dbh2host[ $dbhname ];
 				}
 				return $this->dbhs[$dbhname];
+			}
+
+			if ( isset( $this->dbhs[ $dbhname ] ) ) {
+				$this->disconnect( $dbhname );
 			}
 
 			if ( $write && defined( "MASTER_DB_DEAD" ) )
@@ -384,11 +397,11 @@ class SharDB extends wpdb {
 			// Close current and prevent future read-only connections to the written cluster
 			if ( $write ) {
 
-				if ( isset( $this->dbhs[$dbhname] ) && isset( $this->dbhs[$read_dbh] ) && $this->is_resource( $this->dbhs[$read_dbh] ) && $this->dbhs[$read_dbh] != $this->dbhs[$dbhname] ) {
+				if ( isset( $this->dbhs[ $read_dbh ] ) && $this->dbhs[ $read_dbh ] !== $this->dbhs[ $dbhname ] ) {
 					$this->disconnect( $read_dbh );
 				}
 
-				$this->dbhs[$read_dbh] = & $this->dbhs[$dbhname];
+				$this->dbhs[ $read_dbh ] = $this->dbhs[ $dbhname ];
 
 				$this->written_servers[$dbhname] = true;
 			}
@@ -399,7 +412,7 @@ class SharDB extends wpdb {
 					continue;
 				}
 
-				if ( $this->dbhs[$oldest_connection] != $this->dbhs[$dbhname] ) {
+				if ( $this->dbhs[$oldest_connection] !== $this->dbhs[$dbhname] ) {
 					$this->disconnect($oldest_connection);
 				}
 			}
@@ -509,16 +522,83 @@ class SharDB extends wpdb {
 	}
 
 	/**
-	 * Is this a mysql resource
+	 * Checks whether a value is an open mysqli connection.
+	 *
+	 * A killed connection still counts as open here; wpdb::query() finds it by error 2006
+	 * and calls check_connection(). A closed one does not.
+	 *
+	 * @param mixed $link The value to check.
+	 * @return bool
 	 */
 	function is_resource( $link ) {
-
-		if ( ! $link ) {
+		if ( ! $link instanceof mysqli ) {
 			return false;
 		}
 
-		return $this->use_mysqli ? ( $link instanceof mysqli ) : is_resource( $link );
+		try {
+			return (bool) $link->thread_id;
+		} catch ( Error $e ) {
+			// "mysqli object is already closed".
+			return false;
+		}
+	}
 
+	/**
+	 * Replaces the current connection when it has gone away.
+	 *
+	 * wpdb::query() calls this after error 2006 and runs the query again if it returns
+	 * true. The new connection serves the same dataset, partition, and mode as the last
+	 * query. If no server takes it, connect_failed() stops the request.
+	 *
+	 * @param bool $allow_bail Not used. A failed reconnect always stops the request.
+	 * @return bool Whether a working connection is in place.
+	 */
+	public function check_connection( $allow_bail = true ) {
+		// The handle can be dead; any warning is beside the point.
+		if ( $this->is_resource( $this->dbh ) && false !== @mysqli_query( $this->dbh, 'DO 1' ) ) {
+			return true;
+		}
+
+		if ( $this->dbh instanceof mysqli ) {
+			$names = array_keys( $this->dbhs, $this->dbh, true );
+			if ( $names ) {
+				$this->disconnect( $names[0] );
+			}
+		}
+		$this->dbh = null;
+
+		$query = is_string( $this->last_query ) && '' !== $this->last_query ? $this->last_query : 'SELECT 1';
+		$dbh   = $this->db_connect( $query );
+		if ( ! $this->is_resource( $dbh ) ) {
+			return false;
+		}
+
+		$this->dbh = $dbh;
+		return true;
+	}
+
+	/**
+	 * Closes every open connection.
+	 *
+	 * As in core, later queries fail until db_connect() runs again.
+	 *
+	 * @return bool Whether any connection was closed.
+	 */
+	public function close() {
+		$closed = false;
+		foreach ( array_keys( $this->dbhs ) as $name ) {
+			if ( isset( $this->dbhs[ $name ] ) ) {
+				$closed = $this->is_resource( $this->dbhs[ $name ] ) || $closed;
+				$this->disconnect( $name );
+			}
+		}
+
+		$this->dbh = null;
+		if ( $closed ) {
+			$this->ready = false;
+		}
+
+		return $closed;
 	}
 	
 	/**
@@ -539,22 +619,30 @@ class SharDB extends wpdb {
 	 * @param string $dbhname
 	 */
 	function disconnect( $dbhname ) {
+		$dbh   = isset( $this->dbhs[ $dbhname ] ) ? $this->dbhs[ $dbhname ] : null;
+		$names = array( $dbhname );
 
-		$k = array_search( $dbhname, $this->open_connections );
-		if ( isset( $this->open_connections[$k] ) ) {
-			unset( $this->open_connections[$k] );
-		}
-
-		if ( $this->is_resource( $this->dbhs[$dbhname] ) ) {
-
-			if ( $this->use_mysqli ) {
-				mysqli_close($this->dbhs[$dbhname]);
-			} else {
-				mysql_close($this->dbhs[$dbhname]);
+		// A read name can share the write handle. Drop every name for this handle, so none
+		// is left pointing at a closed mysqli object, which throws when used.
+		if ( $dbh instanceof mysqli ) {
+			$names = array_unique( array_merge( $names, array_keys( $this->dbhs, $dbh, true ) ) );
+			if ( $this->dbh === $dbh ) {
+				$this->dbh = null;
 			}
 		}
 
-		unset( $this->dbhs[$dbhname] );
+		foreach ( $names as $name ) {
+			unset( $this->dbhs[ $name ] );
+			$k = array_search( $name, $this->open_connections, true );
+			if ( false !== $k ) {
+				unset( $this->open_connections[ $k ] );
+			}
+		}
+
+		if ( $this->is_resource( $dbh ) ) {
+			// Closing a connection the server already dropped can warn; it is closed either way.
+			@mysqli_close( $dbh );
+		}
 	}
 	/**
 	 * Basic query. See docs for more details.
