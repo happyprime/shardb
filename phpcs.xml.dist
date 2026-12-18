@@ -1,0 +1,63 @@
+<?xml version="1.0"?>
+<ruleset name="SharDB">
+	<description>Coding standards for SharDB.</description>
+
+	<file>.</file>
+	<exclude-pattern>vendor/*</exclude-pattern>
+
+	<arg name="extensions" value="php"/>
+	<arg name="cache" value=".phpcs.cache"/>
+	<arg value="ps"/>
+
+	<config name="testVersion" value="8.2-"/>
+	<config name="minimum_wp_version" value="6.9"/>
+
+	<!-- The rules of happyprime/coding-standards' HappyPrime ruleset. Referencing that ruleset
+	     would bring its testVersion of 7.4-, and PHPCS applies an included ruleset's config
+	     after this file's. -->
+	<rule ref="PHPCompatibilityWP"/>
+	<rule ref="VariableAnalysis"/>
+	<rule ref="WordPress-Extra"/>
+	<rule ref="WordPress-Docs"/>
+	<rule ref="Universal.Arrays.DisallowShortArraySyntax">
+		<exclude name="Universal.Arrays.DisallowShortArraySyntax.Found"/>
+	</rule>
+	<rule ref="Squiz.Commenting.FunctionComment">
+		<exclude name="Squiz.Commenting.FunctionComment.IncorrectTypeHint"/>
+	</rule>
+	<rule ref="WordPress.Files.FileName">
+		<exclude name="WordPress.Files.FileName.NotHyphenatedLowercase"/>
+		<exclude name="WordPress.Files.FileName.InvalidClassFileName"/>
+	</rule>
+
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="shardb"/>
+			</property>
+		</properties>
+	</rule>
+
+	<!-- The drop-in is the database layer: it calls mysqli directly by design. -->
+	<rule ref="WordPress.DB.RestrictedFunctions">
+		<exclude-pattern>db.php</exclude-pattern>
+		<exclude-pattern>tests/*</exclude-pattern>
+	</rule>
+
+	<!-- Tests send raw SQL to the drop-in and to the server, and change PHP and WordPress state on purpose. -->
+	<rule ref="WordPress.DB">
+		<exclude-pattern>tests/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.PHP.DevelopmentFunctions">
+		<exclude-pattern>tests/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.PHP.IniSet">
+		<exclude-pattern>tests/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.WP.AlternativeFunctions">
+		<exclude-pattern>tests/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.Security.EscapeOutput.ExceptionNotEscaped">
+		<exclude-pattern>tests/*</exclude-pattern>
+	</rule>
+</ruleset>

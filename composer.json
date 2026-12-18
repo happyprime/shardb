@@ -1,0 +1,47 @@
+{
+	"name": "happyprime/shardb",
+	"description": "A WordPress database drop-in that spreads a multisite network's site tables across many databases.",
+	"type": "wordpress-plugin",
+	"license": "GPL-2.0-or-later",
+	"config": {
+		"allow-plugins": {
+			"dealerdirect/phpcodesniffer-composer-installer": true,
+			"phpstan/extension-installer": true,
+			"roots/wordpress-core-installer": false
+		},
+		"platform": {
+			"php": "8.2.0"
+		},
+		"sort-packages": true
+	},
+	"minimum-stability": "dev",
+	"prefer-stable": true,
+	"autoload-dev": {
+		"psr-4": {
+			"HappyPrime\\SharDB\\Tests\\": "tests/"
+		}
+	},
+	"repositories": [
+		{
+			"type": "composer",
+			"url": "https://storage.googleapis.com/happyprime-composer"
+		}
+	],
+	"require": {
+		"php": ">=8.2"
+	},
+	"require-dev": {
+		"happyprime/coding-standards": "^1.0.0-alpha4",
+		"roots/wordpress-no-content": ">=6.9"
+	},
+	"scripts": {
+		"lint": [
+			"@phpcs",
+			"@phpstan"
+		],
+		"phpcs": "phpcs",
+		"phpstan": "phpstan analyse --memory-limit=1G",
+		"test": "phpunit",
+		"test:unit": "phpunit --testsuite unit"
+	}
+}

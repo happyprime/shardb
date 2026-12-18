@@ -1,0 +1,21 @@
+includes:
+  - vendor/happyprime/coding-standards/phpstan.neon.dist
+
+parameters:
+  level: 6
+  # Analyse against the floor the plugin declares, not the PHP running PHPStan.
+  phpVersion: 80200
+  treatPhpDocTypesAsCertain: false
+  # `!` replaces the shared config's paths, which is the whole project root.
+  paths!:
+    - db.php
+    - db-settings.php
+    - shardb-admin.php
+    - tests
+  bootstrapFiles:
+    - tests/phpstan/bootstrap.php
+  dynamicConstantNames:
+    - DB_CHARSET
+    - DB_COLLATE
+    - DB_HOST
+    - MULTISITE
