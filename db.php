@@ -280,16 +280,13 @@ class SharDB extends wpdb {
 					$this->open_connections[] = $dbhname;
 				}
 				
-				// Using an existing connection, select the db we need and if that fails, disconnect and connect anew.
-				if (
-					isset( $_server['name'] ) && $this->select( $_server['name'], $this->dbhs[$dbhname] ) ||
-						( isset( $this->used_servers[$dbhname]['db'] ) && $this->select( $this->used_servers[$dbhname]['db'], $this->dbhs[$dbhname] ) ) ) {
-					$this->last_used_server = $this->used_servers[$dbhname];
-					$this->current_host = $this->dbh2host[$dbhname];
-					return $this->dbhs[$dbhname];
-				} else {
-					$this->disconnect($dbhname);
+				if ( isset( $this->used_servers[ $dbhname ] ) ) {
+					$this->last_used_server = $this->used_servers[ $dbhname ];
 				}
+				if ( isset( $this->dbh2host[ $dbhname ] ) ) {
+					$this->current_host = $this->dbh2host[ $dbhname ];
+				}
+				return $this->dbhs[$dbhname];
 			}
 
 			if ( $write && defined( "MASTER_DB_DEAD" ) )
