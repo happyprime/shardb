@@ -173,4 +173,49 @@ shardb_smoke_check( ! shardb_smoke_has_table( $database, "wp_{$doomed}_posts" ),
 shardb_smoke_check( ! shardb_smoke_has_table( $database, "wp_{$doomed}_options" ), "wpmu_delete_blog() dropped wp_{$doomed}_options" );
 shardb_smoke_check( null === get_site( $doomed ), 'the site row is gone' );
 
+// The admin plugin: the Sites column, and the nonce on a migration step.
+require_once '/repo/shardb-admin.php';
+$site_id = $sites[0];
+
+wp_set_current_user( 0 );
+shardb_smoke_check( ! isset( apply_filters( 'wpmu_blogs_columns', array() )['shardb'] ), 'the Sites column is hidden from a logged-out user' );
+wp_set_current_user( 1 );
+shardb_smoke_check( isset( apply_filters( 'wpmu_blogs_columns', array() )['shardb'] ), 'the Sites column shows for a super admin' );
+ob_start();
+do_action( 'manage_sites_custom_column', 'shardb', $site_id );
+$cell = ob_get_clean();
+shardb_smoke_check( 'smoke / ' . shardb_smoke_database( $site_id ) === $cell, "the Sites column names $cell" );
+
+/**
+ * Signals that wp_die() ran.
+ */
+class SharDB_Smoke_Died extends Exception {}
+
+add_filter(
+	'wp_die_handler',
+	static function () {
+		return static function () {
+			throw new SharDB_Smoke_Died();
+		};
+	},
+	PHP_INT_MAX
+);
+
+$_GET['action']     = 'migrate';
+$_REQUEST['action'] = 'migrate';
+foreach ( array( 'no nonce' => null, 'a bad nonce' => 'bad' ) as $label => $nonce ) {
+	$_REQUEST['_wpnonce'] = $nonce;
+	$refused              = false;
+	try {
+		shardb_migrate_check_request();
+	} catch ( SharDB_Smoke_Died $e ) {
+		$refused = true;
+	}
+	shardb_smoke_check( $refused, "a migration step with $label is refused" );
+}
+
+$_REQUEST['_wpnonce'] = wp_create_nonce( 'shardb_migrate' );
+shardb_migrate_check_request();
+shardb_smoke_check( true, 'a migration step with a valid nonce is allowed' );
+
 WP_CLI::success( 'SharDB smoke test passed.' );
