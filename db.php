@@ -1,7 +1,7 @@
 <?php
-if( !class_exists( 'wpdb' ) ) {
-	$wpdb = true;
-	require( ABSPATH . WPINC . '/wp-db.php' );
+// WordPress 6.1 and later load class-wpdb.php before the drop-in.
+if ( ! class_exists( 'wpdb' ) ) {
+	require_once ABSPATH . WPINC . '/class-wpdb.php';
 }
 
 global $shardb_hash_length;
