@@ -102,7 +102,7 @@ if(isset($shardb_hash_length) && $shardb_hash_length > 0 && $shardb_hash_length 
 	}
 	for($d=0;$d<$shardb_num_db;$d++) {
 		$db_name = sprintf($fmt, $d);
-		add_db_server($shardb_dataset, $d,  '', 1, $shardb_master_read,  DB_HOST,  DB_HOST, $db_name,  DB_USER,     DB_PASSWORD);
+		add_db_server($shardb_dataset, $d,  '', $shardb_master_read, 1,  DB_HOST,  DB_HOST, $db_name,  DB_USER,     DB_PASSWORD);
 		if($have_slaves) {
 			foreach($slaves as $s) {
 				add_db_server($shardb_dataset, $d,  '', $s['read'], 0,  $s['host'],  $s['lhost'], $db_name,  $s['user'], $s['password']);
@@ -113,7 +113,7 @@ if(isset($shardb_hash_length) && $shardb_hash_length > 0 && $shardb_hash_length 
 	
 	// Enable home db?
     if ($enable_home_db === true) {
-        add_db_server($shardb_dataset, $numdbs_added, '', 1, $shardb_master_read, DB_HOST, DB_HOST, $shardb_prefix .'home', DB_USER, DB_PASSWORD);
+        add_db_server($shardb_dataset, $numdbs_added, '', $shardb_master_read, 1, DB_HOST, DB_HOST, $shardb_prefix .'home', DB_USER, DB_PASSWORD);
 		if($have_slaves) {
 			foreach($slaves as $s) {
 				add_db_server($shardb_dataset, $numdbs_added,  '', $s['read'], 0,  $s['host'],  $s['lhost'], $shardb_prefix .'home',  $s['user'], $s['password']);
@@ -124,7 +124,7 @@ if(isset($shardb_hash_length) && $shardb_hash_length > 0 && $shardb_hash_length 
 	// VIP databases
     if ( is_numeric($num_vipdbs) and $num_vipdbs > 0 ) {
         for($d=1;$d<=$num_vipdbs;$d++) {
-            add_db_server($shardb_dataset, $numdbs_added, '', 1, $shardb_master_read, DB_HOST, DB_HOST, $shardb_prefix .'vip'. $d, DB_USER, DB_PASSWORD);
+            add_db_server($shardb_dataset, $numdbs_added, '', $shardb_master_read, 1, DB_HOST, DB_HOST, $shardb_prefix .'vip'. $d, DB_USER, DB_PASSWORD);
 			if($have_slaves) {
 				foreach($slaves as $s) {
 					add_db_server($shardb_dataset, $numdbs_added,  '', $s['read'], 0,  $s['host'],  $s['lhost'], $shardb_prefix .'vip'. $d,  $s['user'], $s['password']);
