@@ -233,6 +233,17 @@ class SharDB extends wpdb {
 		} else {
 			$dbhname = $dataset = 'global';
 		}
+		// A query core runs inside wpdb::query() for the same dataset and partition uses the
+		// outer query's handle. Its SHOW FULL COLUMNS counts as a write, and opening the
+		// write handle would close the read handle the outer query is about to use.
+		if ( $this->query_depth > 0 && $this->is_resource( $this->dbh ) ) {
+			foreach ( array( '_r', '_w' ) as $mode ) {
+				if ( isset( $this->dbhs[ $dbhname . $mode ] ) && $this->dbhs[ $dbhname . $mode ] === $this->dbh ) {
+					return $this->dbh;
+				}
+			}
+		}
+
 		if ( $this->srtm || $write || array_key_exists("{$dbhname}_w", $this->written_servers) ) {
 			$read_dbh = $dbhname . '_r';
 			$dbhname .= '_w';
