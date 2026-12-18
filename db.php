@@ -36,6 +36,7 @@ class SharDB extends wpdb {
 	var $last_used_server;
 	var $used_servers = array();
 	var $written_servers = array();
+	public $tcp_responsive = null;
 	protected $query_depth = 0;
 	protected $charset_ready = false;
 	protected $connect_error = array( 0, '' );
@@ -297,27 +298,30 @@ class SharDB extends wpdb {
 			if ( $write && defined( "MASTER_DB_DEAD" ) )
 				$this->bail("We're updating the database, please try back in 5 minutes. If you are posting to your site please hit the refresh button on your browser in a few minutes to post the data again. It will be posted as soon as the database is back online again.");
 
-			// Group eligible servers by R (plus 10,000 if remote)
+			// Group eligible servers by R (plus 10,000 if remote). Keys are doubled so a local
+			// host can sort just ahead of its server with an integer key.
+			$datacenter    = defined( 'DATACENTER' ) ? DATACENTER : '';
 			$server_groups = array();
 			foreach ( $this->db_servers[$dataset][$partition] as $server ) {
 				// $o = $server['read'] or $server['write']. If false, don't use this server.
-				if ( !($o = $server[$operation]) )
+				$o = (int) $server[ $operation ];
+				if ( ! $o ) {
 					continue;
-
-				if ( $server['dc'] != DATACENTER )
-					$o += 10000;
-
-				if ( isset($_server) && is_array($_server) )
-					$server = array_merge($server, $_server);
-
-				// Try the local hostname first when connecting within the DC
-				if ( $server['dc'] == DATACENTER && isset($server['lhost']) ) {
-					$lserver = $server;
-					$lserver['host'] = $lserver['lhost'];
-					$server_groups[$o - 0.5][] = $lserver;
 				}
 
-				$server_groups[$o][] = $server;
+				if ( $server['dc'] != $datacenter ) {
+					$o += 10000;
+				}
+
+				// Try the local hostname first when connecting within the DC. add_db_server()
+				// copies host into an empty lhost, so skip it when it is the same host.
+				if ( $server['dc'] == $datacenter && ! empty( $server['lhost'] ) && $server['lhost'] !== $server['host'] ) {
+					$lserver = $server;
+					$lserver['host'] = $lserver['lhost'];
+					$server_groups[ $o * 2 - 1 ][] = $lserver;
+				}
+
+				$server_groups[ $o * 2 ][] = $server;
 			}
 
 			// Randomize each group and add its members to
@@ -336,17 +340,24 @@ class SharDB extends wpdb {
 			foreach ( $servers as $server_index => $server ) {
 				$this->timer_start();
 
+				// Probe a TCP host before connecting only when another server could take the
+				// read instead. A socket or localhost connection has no TCP port to probe.
 				$host_data = $this->parse_db_host( $server['host'] );
-				$host      = $host_data ? $host_data[0] : $server['host'];
-				$port      = $host_data && $host_data[1] ? $host_data[1] : 3306;
+				$probe     = ! $write && $server_index < $max_server_index && $host_data
+					&& null === $host_data[2] && 'localhost' !== strtolower( $host_data[0] );
 
-				// reduce the timeout if the host is on the lan
-				$mctime = 0.2; // Default
-				if ( $shardb_local_db || strtolower(substr($host, -3)) == 'lan' )
-					$mctime = 0.05;
+				if ( $probe ) {
+					$host = $host_data[3] ? '[' . $host_data[0] . ']' : $host_data[0];
+					$port = $host_data[1] ? $host_data[1] : 3306;
+
+					// reduce the timeout if the host is on the lan
+					$mctime = 0.2; // Default
+					if ( $shardb_local_db || strtolower(substr($host, -3)) == 'lan' )
+						$mctime = 0.05;
+				}
 
 				// connect if necessary or possible
-				if ( $write || $server_index == $max_server_index || $this->check_tcp_responsiveness($host, $port, $mctime) ) {
+				if ( ! $probe || $this->check_tcp_responsiveness( $host, $port, $mctime ) ) {
 					$this->dbhs[$dbhname] = $this->connect_server( $server );
 				} else {
 					$this->dbhs[$dbhname] = false;
@@ -748,7 +759,8 @@ class SharDB extends wpdb {
 					return false;
 			}
 		}
-	        $socket = fsockopen($host, $port, $errno, $errstr, $float_timeout);
+		// A refused probe is an expected outcome, not an error to report.
+		$socket = @fsockopen( $host, $port, $errno, $errstr, $float_timeout );
 	        if ( $socket === false ) {
 			if ( $use_apc )
 				apc_store($apc_key, 'down', $apc_ttl);
