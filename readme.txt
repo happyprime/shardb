@@ -61,6 +61,7 @@ To back out, delete `wp-content/db.php`. WordPress then reads the original datab
 * Escaping no longer routes the escaped text as a query, and works before the first query.
 * A dropped connection is reopened and the query retried once.
 * Routing covers `information_schema` lookups and multi-table `DELETE`.
+* Removes `BPDB`, the database class for the bbPress 1.x forums that BuddyPress dropped in 3.0.
 * `SHOW` and `DESCRIBE` count as reads, so core's column charset check no longer sends a site's later reads to the primary.
 * db-settings.php: replicas of VIP databases point at the VIP database; `$shardb_master_read` sets the primary's read priority as documented; settings stay global when WP-CLI loads wp-config.php; no warnings when optional settings are left out; `DATACENTER` is defined only when missing. Copy your settings into the new sample to get these fixes.
 * Admin plugin: migration links carry a nonce; output is escaped; the migration screen reports databases it cannot select and rows that fail to copy.
