@@ -127,7 +127,7 @@ if(isset($shardb_hash_length) && $shardb_hash_length > 0 && $shardb_hash_length 
             add_db_server($shardb_dataset, $numdbs_added, '', 1, $shardb_master_read, DB_HOST, DB_HOST, $shardb_prefix .'vip'. $d, DB_USER, DB_PASSWORD);
 			if($have_slaves) {
 				foreach($slaves as $s) {
-					add_db_server($shardb_dataset, $numdbs_added,  '', $s['read'], 0,  $s['host'],  $s['lhost'], $db_name,  $s['user'], $s['password']);
+					add_db_server($shardb_dataset, $numdbs_added,  '', $s['read'], 0,  $s['host'],  $s['lhost'], $shardb_prefix .'vip'. $d,  $s['user'], $s['password']);
 				}
 			}
 		   $numdbs_added++;
